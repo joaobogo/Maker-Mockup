@@ -9,12 +9,17 @@ Built for the case where you have millions of addresses, a vendor quote priced
 per address, and a strong suspicion that a large share of the list is junk you
 would be paying to be told is junk.
 
-Pure standard library. No pip install, no services, no API keys.
+Pure standard library: no dependencies to resolve, no services, no API
+keys. It installs with pip or runs straight from the source tree.
 
 ```
-leads.csv ──► filter ──► verify.csv ──► verify ──► deliverable.csv
-              (DNS)      rejected.csv   (SMTP)     undeliverable.csv
-                         review.csv                undetermined.csv ──► vendor
+leads.csv ──► filter ──► verify.csv ──► verify ──► deliverable.csv  ─┐
+              (DNS)      rejected.csv   (SMTP)     undeliverable.csv ├─► export
+                         review.csv                undetermined.csv ─┘      │
+                                                                            ▼
+                                                    final.csv · one verdict per address
+                                                    final-mailable.csv · send to these
+                                                    final-suppress.csv · never send
 ```
 
 Stage one is cheap, fast and needs nothing but a network connection. Stage two
@@ -23,6 +28,34 @@ should still consider buying. Run stage one always; run stage two when the
 volume justifies owning the infrastructure.
 
 ---
+
+## Install
+
+Nothing to resolve, so this works on a bare host with no package index:
+
+```bash
+cd tools/email-filter
+pip install .          # provides the `emailfilter` command
+```
+
+Or run it straight from the source tree with `python3 -m emailfilter`.
+
+**For a real verification host**, `deploy/bootstrap.sh` prepares a fresh
+Debian or Ubuntu box in one command:
+
+```bash
+sudo ./deploy/bootstrap.sh \
+    --helo mail.yourdomain.com \
+    --mail-from probe@yourdomain.com \
+    --with-service
+```
+
+It installs and tunes **unbound** as a local recursive resolver — which is what
+removes the ~50 domains/sec ceiling that public resolvers impose — installs the
+package into a venv, optionally registers the web interface as a loopback-only
+systemd service, and finishes by running `doctor` so you learn immediately
+whether the host can do SMTP at all. It is idempotent, so re-run it after
+fixing anything it flags.
 
 ## What it decides, and what it refuses to decide
 
@@ -73,6 +106,9 @@ python3 -m emailfilter verify out/verify.csv -o out/smtp/ \
     --helo mail.yourdomain.com \
     --mail-from probe@yourdomain.com
 
+# Merge both stages into one answer per address
+python3 -m emailfilter export out/ -o final.csv
+
 # Try stage one without touching the network first
 python3 -m emailfilter filter leads.csv -o out/ --skip-dns
 ```
@@ -112,6 +148,38 @@ with three more columns appended: `ef_smtp_status`, `ef_smtp_code`,
 `ef_smtp_detail`.
 
 ---
+
+## The final answer
+
+Running both stages leaves results across six files. That is the right shape
+while working and the wrong shape when the question is "so what do I send
+to?". `export` collapses it back to one row per original address:
+
+```bash
+python3 -m emailfilter export out/ -o final.csv \
+    --verify-cache verify-cache.sqlite
+```
+
+Every input row appears exactly once, carrying its original columns plus a
+single `ef_final` verdict:
+
+| Verdict | Meaning | What to do |
+| --- | --- | --- |
+| `deliverable` | SMTP confirmed a mailbox | Mail these. |
+| `undetermined` | Catch-all, blocked or greylisted | Send to a vendor, or accept the risk. |
+| `unverified` | Passed the filter, SMTP never ran | Run stage two to resolve. |
+| `review` | Probable typo | Needs a decision. |
+| `undeliverable` | SMTP confirmed no mailbox | Suppress. |
+| `rejected` | Dropped by the filter stage | Suppress. |
+
+It also writes the two lists you actually feed a mail system:
+`final-mailable.csv` (only `deliverable`) and `final-suppress.csv`
+(`undeliverable` plus `rejected`).
+
+Note that `unverified` is its own outcome rather than being folded into
+something reassuring. An address that passed the DNS filter and never met a
+mail server has not been verified, and saying otherwise is how a list looks
+clean right up until the bounce rate arrives.
 
 ## The web interface
 
@@ -402,6 +470,7 @@ undetermined costs one vendor credit.
 ## Command reference
 
 ```
+emailfilter export FILTER_DIR -o FILE     merge both stages into one verdict
 emailfilter doctor --helo H --mail-from A   can this host verify over SMTP?
 emailfilter serve                    web interface for both stages
 emailfilter filter INPUT -o DIR      stage one: parse, dedupe, check domains
@@ -437,7 +506,7 @@ cd tools/email-filter
 python3 -m unittest discover -s tests -v
 ```
 
-136 tests, no dependencies, no network access required and no live mail servers
+155 tests, no dependencies, no network access required and no live mail servers
 touched. The DNS layer is exercised against synthesised wire-format packets;
 the SMTP layer runs against `tests/fakemta.py`, a scriptable local server that
 reproduces the ways real mail exchangers misbehave — greylisting, mid-session

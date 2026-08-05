@@ -7,7 +7,6 @@ import csv
 import json
 import sys
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 

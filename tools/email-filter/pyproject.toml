@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "emailfilter"
+version = "1.0.0"
+description = "Bulk email list verification: parse, dedupe, resolve, then ask the mail servers"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["email", "verification", "smtp", "dns", "deliverability"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Communications :: Email",
+    "Topic :: Utilities",
+]
+
+# Deliberately empty, and worth keeping that way. The DNS client and the SMTP
+# client are both written against the standard library so this installs and
+# runs on a bare host with no wheel-building toolchain and no network access
+# to a package index.
+dependencies = []
+
+[project.scripts]
+emailfilter = "emailfilter.cli:main"
+
+[tool.setuptools]
+packages = ["emailfilter"]
+
+[tool.setuptools.package-data]
+emailfilter = ["data/*.txt", "data/*.html"]

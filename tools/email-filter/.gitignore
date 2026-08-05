@@ -5,3 +5,7 @@ __pycache__/
 *.sqlite-shm
 out/
 sample.csv
+build/
+dist/
+*.egg-info/
+final*.csv

@@ -402,6 +402,26 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    """Merge both stages into one final answer per address."""
+    from .export import export, render
+
+    try:
+        stats, paths = export(
+            Path(args.filter_dir),
+            Path(args.output),
+            verify_cache_path=Path(args.verify_cache) if args.verify_cache else None,
+            write_mailable=not args.no_mailable,
+            write_suppression=not args.no_suppression,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    print(render(stats, paths), file=sys.stderr)
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Report whether this host can verify addresses over SMTP."""
     from .doctor import diagnose_sync, render
@@ -645,6 +665,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_dns_args(p_verify)
     p_verify.set_defaults(func=cmd_verify)
+
+    # export -------------------------------------------------------------
+    p_export = sub.add_parser(
+        "export",
+        help="merge both stages into one final answer per address",
+        description=(
+            "Collapse the filter and SMTP results into a single row per "
+            "original address, plus the two lists you feed a mail system: "
+            "addresses safe to send to, and addresses to suppress."
+        ),
+    )
+    p_export.add_argument(
+        "filter_dir", metavar="FILTER_DIR",
+        help="the filter stage's output directory (contains verify.csv)",
+    )
+    p_export.add_argument(
+        "-o", "--output", default="final.csv", metavar="PATH",
+        help="merged output (default: final.csv)",
+    )
+    p_export.add_argument(
+        "--verify-cache", default="verify-cache.sqlite", metavar="PATH",
+        help="SMTP result store; omit if the SMTP stage has not run",
+    )
+    p_export.add_argument("--no-mailable", action="store_true",
+                          help="skip writing the send-to list")
+    p_export.add_argument("--no-suppression", action="store_true",
+                          help="skip writing the suppression list")
+    p_export.set_defaults(func=cmd_export)
 
     # doctor -------------------------------------------------------------
     p_doctor = sub.add_parser(
