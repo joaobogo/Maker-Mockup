@@ -351,7 +351,7 @@ cd tools/email-filter
 python3 -m unittest discover -s tests -v
 ```
 
-91 tests, no dependencies, no network access required and no live mail servers
+95 tests, no dependencies, no network access required and no live mail servers
 touched. The DNS layer is exercised against synthesised wire-format packets;
 the SMTP layer runs against `tests/fakemta.py`, a scriptable local server that
 reproduces the ways real mail exchangers misbehave — greylisting, mid-session
