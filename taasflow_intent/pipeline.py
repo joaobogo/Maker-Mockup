@@ -23,6 +23,7 @@ from taasflow_intent.models import (
     Account,
     Disposition,
     Evidence,
+    Lane,
     ScoredAccount,
 )
 from taasflow_intent.signals import SIGNAL_REGISTRY, group_events, partition_signals
@@ -90,16 +91,24 @@ def evaluate_account(
     baseline = (
         snapshots.baseline(account.domain, as_of=as_of) if snapshots else None
     )
+    pulled = bool(account.openings) or bool(
+        snapshots and snapshots.for_account(account.domain).pulls
+    )
     profile = build_profile(
         account.openings,
         as_of=as_of,
         caps=config.capabilities,
         recruiters=account.company.internal_recruiters,
         baseline_override=baseline,
+        measured=pulled,
     )
 
     committee = build_committee(
-        account.people, segment=segment, as_of=as_of, policy=policy
+        account.people,
+        segment=segment,
+        as_of=as_of,
+        policy=policy,
+        engaged_urls=account.engaged_person_urls,
     )
 
     exclusions = disqualifiers.evaluate(account, profile, config, as_of=as_of)
@@ -134,8 +143,9 @@ def evaluate_account(
         contradictions=contradictions,
     )
 
+    thresholds = config.thresholds_for(account.segment, account.lane.value)
     passed, failures = scoring.passes_thresholds(
-        fit.total, intent.total, confidence.total, segment
+        fit.total, intent.total, confidence.total, segment, thresholds=thresholds
     )
 
     action = disqualifiers.worst_action(exclusions)
@@ -166,7 +176,11 @@ def evaluate_account(
         disqualifications=exclusions,
         contradictions=contradictions,
         unverified=profile.notes() + signal_set.notes() + coverage_notes,
-        validation_notes=report.notes() + [f"threshold: {f}" for f in failures],
+        validation_notes=(
+            report.notes()
+            + disqualifiers.notes(exclusions)
+            + [f"threshold: {f}" for f in failures]
+        ),
     )
     scored.recheck_on = validation.recheck_date(disposition, as_of, config)
     _narrate(scored, config, as_of=as_of)

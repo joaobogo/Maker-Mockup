@@ -11,11 +11,13 @@ from datetime import date
 
 from taasflow_intent.config import AGENCY_BUYER_SEGMENT, EngineConfig
 from taasflow_intent.hiring import HiringProfile, hiring_data_is_stale
-from taasflow_intent.models import Account, Disqualification
+from taasflow_intent.models import Account, Disqualification, Lane
 
 
 REJECT = "reject"
 QUARANTINE = "quarantine"
+#: Recorded on the card, but does not hold the lead back.
+NOTE = "note"
 
 
 def evaluate(
@@ -65,7 +67,18 @@ def evaluate(
         )
 
     # -- hiring evidence ---------------------------------------------------
-    if profile.active_count == 0:
+    # In the engagement lane the person came to us, so absent hiring data is a
+    # gap in our research, not evidence they have no need.  It lowers the tier
+    # (fewer intent points, a "no verified roles" note on the card) instead of
+    # discarding someone who just asked us a question.
+    if account.lane is Lane.ENGAGEMENT and profile.relevant_count == 0:
+        add(
+            "engagement_without_hiring_data",
+            "Engaged with TaaSFlow but no verified openings found yet — reply "
+            "on the engagement, confirm the hiring need in the conversation",
+            NOTE,
+        )
+    elif profile.active_count == 0:
         if profile.unchecked:
             add(
                 "openings_unverified",
@@ -75,21 +88,29 @@ def evaluate(
             )
         else:
             add("no_active_openings", "No verified active vacancies")
-    elif profile.relevant_count == 0:
+    elif profile.relevant_count == 0 and account.lane is Lane.OUTBOUND:
         add(
             "no_relevant_openings",
             "Active vacancies exist but none are roles TaaSFlow delivers",
         )
-    elif profile.relevant_count == 1 and profile.aged_count == 0:
+    elif (
+        profile.relevant_count == 1
+        and profile.aged_count == 0
+        and account.lane is Lane.OUTBOUND
+    ):
         add(
             "single_low_priority_role",
             "Only one low-priority vacancy and no ageing pressure",
         )
 
-    if profile.internship_only:
+    if profile.internship_only and account.lane is Lane.OUTBOUND:
         add("internship_only", "Only internship vacancies are open")
 
-    if profile.aggregator_only_dropped and profile.active_count == 0:
+    if (
+        profile.aggregator_only_dropped
+        and profile.active_count == 0
+        and account.lane is Lane.OUTBOUND
+    ):
         add(
             "aggregator_only",
             "Postings appear on aggregators but not on the company website",
@@ -154,6 +175,9 @@ def evaluate(
     if not account.people:
         add("no_buyer_identified", "No decision-maker identified", QUARANTINE)
 
+    # Geography and size still apply in both lanes: an engaged person at a
+    # company we cannot serve is still a company we cannot serve.
+
     return out
 
 
@@ -163,3 +187,8 @@ def worst_action(disqualifications: list[Disqualification]) -> str | None:
     if any(d.action == QUARANTINE for d in disqualifications):
         return QUARANTINE
     return None
+
+
+def notes(disqualifications: list[Disqualification]) -> list[str]:
+    """Advisory findings that belong on the card but block nothing."""
+    return [d.reason for d in disqualifications if d.action == NOTE]

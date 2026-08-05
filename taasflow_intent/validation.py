@@ -25,9 +25,10 @@ from taasflow_intent.models import (
     BuyingCommittee,
     Disposition,
     Evidence,
+    Lane,
     ScoredAccount,
 )
-from taasflow_intent.signals import SIGNAL_REGISTRY
+from taasflow_intent.signals import BRAND_ENGAGEMENT_KEYS, SIGNAL_REGISTRY
 
 
 class CheckResult(str, Enum):
@@ -188,7 +189,15 @@ def validate(
     contradictions = contradictions or []
 
     # 1. Are the jobs still active?
-    if not profile.relevant:
+    if not getattr(profile, "measured", True):
+        report.checks.append(
+            Check(
+                "jobs_still_active",
+                CheckResult.PASS,
+                "no job data pulled yet — no hiring claim is being made",
+            )
+        )
+    elif not profile.relevant:
         report.checks.append(
             Check("jobs_still_active", CheckResult.FAIL, "no verified active roles remain")
         )
@@ -360,6 +369,40 @@ def validate(
         report.checks.append(
             Check("event_deduplication", CheckResult.PASS, "no overlapping events found")
         )
+
+    # 9. Is the engagement still warm?  Only asked in the engagement lane.
+    if account.lane is Lane.ENGAGEMENT:
+        engaged = [
+            s for s in account.signals if s.key in BRAND_ENGAGEMENT_KEYS
+        ]
+        if not engaged:
+            report.checks.append(
+                Check(
+                    "engagement_present",
+                    CheckResult.FAIL,
+                    "engagement lane account with no recorded engagement",
+                )
+            )
+        else:
+            age = min(s.age_days(as_of) for s in engaged)
+            limit = config.lanes.engagement_max_age_days
+            if age > limit:
+                report.checks.append(
+                    Check(
+                        "engagement_freshness",
+                        CheckResult.REVIEW,
+                        f"newest engagement is {age} days old (limit {limit}) — "
+                        "a reply this late reads as cold outreach",
+                    )
+                )
+            else:
+                report.checks.append(
+                    Check(
+                        "engagement_freshness",
+                        CheckResult.PASS,
+                        f"engaged {age} day(s) ago",
+                    )
+                )
 
     # Conflicting evidence always goes to a human (rule 8 of section 7).
     if contradictions:

@@ -73,10 +73,32 @@ INTENT_WEIGHTS_LINKEDIN_FIRST: dict[str, float] = {
     "buyer_reachability": 10,
 }
 
+#: The MVP profile: LinkedIn is the brand, the channel and the signal.
+#:
+#: First-party rises to 45 — well above the original 25 — because on this
+#: stack "first-party" means someone engaged with TaaSFlow's own LinkedIn
+#: presence, which is a stronger and better-evidenced act than an anonymous
+#: page view, and because in this lane the engagement *is* the buyer
+#: activity rather than something separate to score. Hiring factors
+#: shrink, not because hiring evidence stopped mattering but because Apollo
+#: credits ration how much of it we can afford; what we do have still counts,
+#: and the card says plainly when it is missing.
+INTENT_WEIGHTS_LINKEDIN_ONLY: dict[str, float] = {
+    "first_party": 45,
+    "buyer_reachability": 15,
+    "verified_openings": 15,
+    "buyer_activity": 8,
+    "aged_roles": 7,
+    "hiring_acceleration": 4,
+    "company_trigger": 4,
+    "capacity_gap": 2,
+}
+
 #: Named intent-weight profiles, selectable per deployment.
 SCORING_PROFILES: dict[str, dict[str, float]] = {
     "default": INTENT_WEIGHTS,
     "linkedin_first": INTENT_WEIGHTS_LINKEDIN_FIRST,
+    "linkedin_only": INTENT_WEIGHTS_LINKEDIN_ONLY,
 }
 
 for _name, _weights in (
@@ -84,6 +106,7 @@ for _name, _weights in (
     ("INTENT_WEIGHTS", INTENT_WEIGHTS),
     ("CONFIDENCE_WEIGHTS", CONFIDENCE_WEIGHTS),
     ("INTENT_WEIGHTS_LINKEDIN_FIRST", INTENT_WEIGHTS_LINKEDIN_FIRST),
+    ("INTENT_WEIGHTS_LINKEDIN_ONLY", INTENT_WEIGHTS_LINKEDIN_ONLY),
 ):
     if round(sum(_weights.values()), 6) != 100:
         raise ValueError(f"{_name} must sum to 100, got {sum(_weights.values())}")
@@ -317,6 +340,32 @@ class SignalPolicy:
 
 
 @dataclass
+class LaneConfig:
+    """Per-lane gates.
+
+    The engagement lane holds the same fit and confidence bars — we still will
+    not pitch a company we cannot serve, and we still need to know who someone
+    is. What changes is the intent bar, which is *higher*: a person who engaged
+    with us should clear a stronger threshold than one we merely found, since
+    the evidence for their interest is direct rather than inferred.
+    """
+
+    #: Fit is deliberately lower here and intent deliberately higher. With no
+    #: hiring pull, "fit" mostly measures how much we know about the company,
+    #: and the hard exclusions (geography, size band, agency, customer,
+    #: do-not-contact) do the real qualifying work. Intent is held *above* the
+    #: outbound bar because the evidence is direct rather than inferred.
+    engagement_thresholds: Thresholds = field(
+        default_factory=lambda: Thresholds(fit=55, intent=70, confidence=75)
+    )
+    #: Days after which an engagement is stale and the lead goes back to
+    #: outbound. A comment you reply to three weeks late is a cold open.
+    engagement_max_age_days: int = 14
+    #: Delivered separately from the outbound queue, and first.
+    engagement_first: bool = True
+
+
+@dataclass
 class SyncConfig:
     """Apollo sync policy.
 
@@ -355,6 +404,7 @@ class EngineConfig:
     capabilities: CapabilityConfig = field(default_factory=CapabilityConfig)
     signal_policy: SignalPolicy = field(default_factory=SignalPolicy)
     sync: SyncConfig = field(default_factory=SyncConfig)
+    lanes: LaneConfig = field(default_factory=LaneConfig)
 
     @classmethod
     def for_profile(cls, profile: str) -> "EngineConfig":
@@ -375,7 +425,9 @@ class EngineConfig:
                 f"unknown segment {key!r}; known: {sorted(self.segments)}"
             ) from None
 
-    def thresholds_for(self, segment_key: str) -> Thresholds:
+    def thresholds_for(self, segment_key: str, lane: str = "outbound") -> Thresholds:
+        if lane == "engagement":
+            return self.lanes.engagement_thresholds
         seg = self.segments.get(segment_key)
         return seg.thresholds if seg else self.thresholds
 
@@ -406,6 +458,13 @@ class EngineConfig:
             cfg.signal_policy = SignalPolicy(**data["signal_policy"])
         if "sync" in data:
             cfg.sync = SyncConfig(**data["sync"])
+        if "lanes" in data:
+            lanes = dict(data["lanes"])
+            if isinstance(lanes.get("engagement_thresholds"), dict):
+                lanes["engagement_thresholds"] = Thresholds(
+                    **lanes["engagement_thresholds"]
+                )
+            cfg.lanes = LaneConfig(**lanes)
         if data.get("profile") and data["profile"] != "default":
             cfg.profile = data["profile"]
             if "intent_weights" not in data:

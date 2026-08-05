@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from taasflow_intent.config import EngineConfig
-from taasflow_intent.models import Account, Company, Person, Signal
+from taasflow_intent.models import Account, Company, Lane, Person, Signal
 from taasflow_intent.snapshots import SnapshotStore
 from taasflow_intent.sources.apollo import (
     ApolloClient,
@@ -31,12 +31,16 @@ from taasflow_intent.sources.apollo import (
 )
 from taasflow_intent.sources.linkedin import (
     ActivityIngest,
+    EngagementIngest,
     ingest_activity,
+    ingest_engagement,
     presence_signals,
 )
 
 __all__ = [
     "ApolloClient",
+    "engagement_universe",
+    "ingest_engagement",
     "CreditBudget",
     "SyncResult",
     "merge_people",
@@ -215,6 +219,66 @@ def sync_universe(
         result.notes.extend(activity.unclassified[:10])
         result.notes.extend(activity.dropped[:10])
     return result
+
+
+def engagement_universe(
+    engagement: "EngagementIngest",
+    *,
+    segment: str,
+    as_of: date,
+    snapshots: SnapshotStore | None = None,
+    known_companies: dict[str, Company] | None = None,
+    lead_people: list[Person] | None = None,
+) -> list[Account]:
+    """Build accounts from LinkedIn brand engagement alone — zero Apollo credits.
+
+    This is the MVP path. Everything needed to deliver a lead is already in the
+    engagement: who engaged, what they said, when, on which piece of content,
+    and their live title at that moment. Apollo enrichment, when it is
+    affordable, only adds hiring evidence on top — and the card states plainly
+    when that evidence is missing rather than implying it was checked.
+    """
+    known_companies = known_companies or {}
+    by_domain: dict[str, list[Person]] = {}
+    for person in lead_people or []:
+        by_domain.setdefault(person.company_domain.lower(), []).append(person)
+
+    accounts: list[Account] = []
+    for domain, signals in engagement.by_domain.items():
+        if not domain:
+            # An engagement we cannot tie to a company is a research task, not
+            # an account. It stays in the ingest notes rather than becoming a
+            # lead against a blank domain.
+            continue
+
+        company = known_companies.get(domain) or Company(
+            domain=domain,
+            name=domain,
+            # We know the domain because the person's profile named the
+            # employer; we have not independently resolved the entity.
+            domain_match_confidence=0.9,
+        )
+        engaged_people = engagement.people_by_domain.get(domain, [])
+        people, _ = merge_people(
+            by_domain.get(domain, []), engaged_people, as_of=as_of
+        )
+
+        openings = []
+        if snapshots is not None:
+            openings = snapshots.for_account(domain).active_openings(as_of=as_of)
+
+        account = Account(
+            company=company,
+            segment=segment,
+            lane=Lane.ENGAGEMENT,
+            openings=openings,
+            signals=list(signals),
+            people=people,
+        )
+        for person in people:
+            account.signals.extend(presence_signals(person, as_of=as_of))
+        accounts.append(account)
+    return accounts
 
 
 def build_account(

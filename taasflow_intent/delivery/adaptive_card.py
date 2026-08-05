@@ -117,6 +117,28 @@ def build_card(
             }
         )
 
+    # An engagement lead leads with what they said. Burying a live quote
+    # under score tiles wastes the only thing that makes this lead warm.
+    if dossier.engagement_quote or dossier.engagement_label:
+        age = (
+            f" · {dossier.engagement_days_ago}d ago"
+            if dossier.engagement_days_ago is not None
+            else ""
+        )
+        text = f"**They came to you** — {dossier.engagement_label}{age}\n\n"
+        if dossier.engagement_quote:
+            text += f"> {dossier.engagement_quote}\n\n"
+        if dossier.engagement_url:
+            text += f"[Open the thread]({dossier.engagement_url})"
+        body.append(
+            {
+                "type": "TextBlock",
+                "text": text,
+                "wrap": True,
+                "spacing": "Medium",
+            }
+        )
+
     if dossier.why_now:
         body.append(
             {"type": "TextBlock", "text": "**Why now**", "wrap": True, "spacing": "Medium"}

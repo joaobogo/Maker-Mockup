@@ -14,7 +14,7 @@ from typing import Any
 
 from taasflow_intent.config import EngineConfig
 from taasflow_intent.models import Evidence, ScoredAccount
-from taasflow_intent.signals import SIGNAL_REGISTRY
+from taasflow_intent.signals import BRAND_ENGAGEMENT_KEYS, SIGNAL_REGISTRY
 
 
 @dataclass
@@ -42,6 +42,7 @@ class LeadDossier:
     company_domain: str
     segment: str  # human-readable label, shown on the card
     segment_key: str = ""  # config key, used to look the segment back up
+    lane: str = "outbound"
     # -- buyer ------------------------------------------------------------
     buyer_name: str = ""
     buyer_linkedin_url: str = ""
@@ -56,6 +57,12 @@ class LeadDossier:
     buyer_opening_move: str = ""
     buyer_recent_post_url: str = ""
     buyer_recent_post_summary: str = ""
+    # -- the engagement that started it -----------------------------------
+    engagement_label: str = ""
+    engagement_quote: str = ""
+    engagement_url: str = ""
+    engagement_days_ago: int | None = None
+    engagement_content: str = ""
     # -- hiring facts -----------------------------------------------------
     active_role_count: int = 0
     relevant_role_count: int = 0
@@ -91,24 +98,36 @@ class LeadDossier:
         return asdict(self)
 
 
-#: Fields that must be present on any lead that reaches Teams.
+#: Fields every delivered lead must carry, in any lane.
 REQUIRED_FIELDS = (
     "company_domain",
     "buyer_linkedin_url",
     "buyer_title",
     "buyer_employment_verified_at",
-    "roles_last_seen",
     "outreach_angle",
     "recheck_on",
 )
 
+#: Additional fields required when the lead's claim *is* a hiring claim.
+REQUIRED_HIRING_FIELDS = ("roles_last_seen",)
+
 
 def missing_fields(dossier: LeadDossier) -> list[str]:
+    """What stops this lead being deliverable.
+
+    An engagement lead makes no hiring claim — it says "this person came to us
+    and here is what they said". Demanding job-posting fields of it would
+    reject the strongest signal on the board for failing to prove something it
+    never asserted. It must still name a verified person and cite the
+    engagement.
+    """
     missing = [f for f in REQUIRED_FIELDS if not getattr(dossier, f)]
     if not dossier.citations:
         missing.append("citations")
-    if dossier.relevant_role_count <= 0:
-        missing.append("relevant_role_count")
+    if dossier.lane != "engagement":
+        missing += [f for f in REQUIRED_HIRING_FIELDS if not getattr(dossier, f)]
+        if dossier.relevant_role_count <= 0:
+            missing.append("relevant_role_count")
     return missing
 
 
@@ -125,6 +144,7 @@ def build_dossier(
         company_domain=account.company.domain,
         segment=segment.label,
         segment_key=segment.key,
+        lane=account.lane.value,
         active_role_count=profile.active_count,
         relevant_role_count=profile.relevant_count,
         hiring_change_pct=(
@@ -190,6 +210,28 @@ def build_dossier(
         }
         for p in committee.secondary
     ]
+
+    # The engagement that started the conversation, quoted verbatim.  On an
+    # engagement lead this is the single most useful thing on the card: it is
+    # what you reply to.
+    engaged = [
+        s for s in account.signals if s.key in BRAND_ENGAGEMENT_KEYS and s.citable_evidence
+    ]
+    if engaged:
+        strongest = max(
+            engaged,
+            key=lambda s: (
+                SIGNAL_REGISTRY[s.key].strength,
+                s.observed_at,
+            ),
+        )
+        evidence = strongest.citable_evidence[0]
+        dossier.engagement_label = SIGNAL_REGISTRY[strongest.key].label
+        dossier.engagement_quote = evidence.snippet
+        dossier.engagement_url = evidence.url
+        dossier.engagement_content = strongest.note
+        if as_of is not None:
+            dossier.engagement_days_ago = strongest.age_days(as_of)
 
     # Trigger: the freshest company trigger that actually scored.
     trigger_signals = [

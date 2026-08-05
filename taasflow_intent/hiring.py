@@ -40,6 +40,10 @@ class HiringProfile:
     aggregator_only_dropped: int = 0
     unchecked: list[JobOpening] = field(default_factory=list)
     internship_only: bool = False
+    #: False when no job data was pulled for this account at all.  A
+    #: measured zero and an unmeasured zero are different facts, and only
+    #: the first one is evidence about the company.
+    measured: bool = True
 
     active_count: int = 0
     relevant_count: int = 0
@@ -151,6 +155,7 @@ def build_profile(
     caps: CapabilityConfig,
     recruiters: int | None = None,
     baseline_override: int | None = None,
+    measured: bool = True,
 ) -> HiringProfile:
     """Produce verified hiring facts from raw postings.
 
@@ -159,7 +164,7 @@ def build_profile(
     inferred baseline below, which can only see postings that are still live
     today and therefore undercounts a company that filled roles last month.
     """
-    profile = HiringProfile(recruiters=recruiters)
+    profile = HiringProfile(recruiters=recruiters, measured=measured)
 
     deduped, profile.duplicates_merged = deduplicate(openings)
 

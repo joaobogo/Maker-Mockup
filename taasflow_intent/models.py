@@ -30,7 +30,12 @@ class SourceKind(str, Enum):
     APOLLO_JOBS = "apollo_jobs"  # Apollo organization job postings
     CONTACT_DB = "contact_db"  # Apollo / ZoomInfo identity records
     NEWS = "news"  # press coverage
-    LINKEDIN = "linkedin"  # profile / post activity
+    LINKEDIN = "linkedin"  # someone else's profile / post activity
+    #: Engagement observed on TaaSFlow's *own* LinkedIn surface — our post, our
+    #: page, our profile, our DMs.  This is first-party: it happened on
+    #: property we control and we watched it happen.  It is not the same thing
+    #: as reading a stranger's post, and the scoring must not treat it as such.
+    LINKEDIN_OWNED = "linkedin_owned"
     SALES_NAVIGATOR = "sales_navigator"  # Sales Navigator list / account page
     AGGREGATOR = "aggregator"  # Indeed & friends — never sufficient alone
     INFERRED = "inferred"  # an AI conclusion, always needs corroboration
@@ -69,6 +74,7 @@ AUTHORITY: dict[ClaimKind, frozenset[SourceKind]] = {
         {
             SourceKind.CONTACT_DB,
             SourceKind.LINKEDIN,
+            SourceKind.LINKEDIN_OWNED,
             SourceKind.SALES_NAVIGATOR,
             SourceKind.COMPANY_WEBSITE,
             SourceKind.CRM,
@@ -78,6 +84,7 @@ AUTHORITY: dict[ClaimKind, frozenset[SourceKind]] = {
     ClaimKind.PERSON_ACTIVITY: frozenset(
         {
             SourceKind.LINKEDIN,
+            SourceKind.LINKEDIN_OWNED,
             SourceKind.SALES_NAVIGATOR,
             SourceKind.FIRST_PARTY,
             SourceKind.CRM,
@@ -86,6 +93,7 @@ AUTHORITY: dict[ClaimKind, frozenset[SourceKind]] = {
     ClaimKind.COMPANY_EVENT: frozenset(
         {
             SourceKind.COMPANY_WEBSITE,
+            SourceKind.LINKEDIN_OWNED,
             SourceKind.NEWS,
             SourceKind.STRUCTURED_PROVIDER,
             SourceKind.LINKEDIN,
@@ -93,7 +101,11 @@ AUTHORITY: dict[ClaimKind, frozenset[SourceKind]] = {
             SourceKind.FIRST_PARTY,
         }
     ),
-    ClaimKind.FIRST_PARTY: frozenset({SourceKind.FIRST_PARTY, SourceKind.CRM}),
+    # Engagement with our own LinkedIn presence is first-party by the same
+    # logic as a visit to our own website: our property, our observation.
+    ClaimKind.FIRST_PARTY: frozenset(
+        {SourceKind.FIRST_PARTY, SourceKind.CRM, SourceKind.LINKEDIN_OWNED}
+    ),
 }
 
 #: Sources that can corroborate but never carry a conclusion by themselves.
@@ -297,6 +309,10 @@ class LinkedInPresence:
     inmail_available: bool = False
     last_activity_at: date | None = None
     posts_last_90d: int = 0
+    #: They engaged with TaaSFlow's own content, so a thread is already
+    #: open. That beats any connection degree: replying where they spoke
+    #: to us needs no request, no InMail and no introduction.
+    engaged_with_us: bool = False
     headline: str = ""
     #: A recent post worth replying to, as the opening move.
     recent_post_url: str = ""
@@ -311,7 +327,9 @@ class LinkedInPresence:
         """0..1 estimate of being able to start a conversation this week."""
         score = 0.0
         # Route in: how hard is it to get a message in front of them at all.
-        if self.connection_degree == 1:
+        if self.engaged_with_us:
+            score += 0.45
+        elif self.connection_degree == 1:
             score += 0.45
         elif self.connection_degree == 2:
             score += 0.35
@@ -340,6 +358,8 @@ class LinkedInPresence:
 
     @property
     def best_opening_move(self) -> str:
+        if self.engaged_with_us and self.recent_post_url:
+            return "reply in the thread they started"
         if self.recent_post_url:
             return "reply to their recent post"
         if self.connection_degree == 1:
@@ -435,15 +455,32 @@ class Account:
 
     company: Company
     segment: str
+    lane: "Lane" = None  # type: ignore[assignment]  # defaulted in __post_init__
     openings: list[JobOpening] = field(default_factory=list)
     signals: list[Signal] = field(default_factory=list)
     people: list[Person] = field(default_factory=list)
     #: Free-form provenance for the record itself (list build, Clay run, ...).
     evidence: tuple[Evidence, ...] = ()
 
+    def __post_init__(self) -> None:
+        if self.lane is None:
+            self.lane = Lane.OUTBOUND
+
     @property
     def domain(self) -> str:
         return self.company.domain
+
+    @property
+    def engaged_person_urls(self) -> list[str]:
+        """People who engaged with TaaSFlow's own LinkedIn presence."""
+        from taasflow_intent.signals import BRAND_ENGAGEMENT_KEYS
+
+        urls: list[str] = []
+        for signal in self.signals:
+            if signal.key in BRAND_ENGAGEMENT_KEYS and signal.person_linkedin_url:
+                if signal.person_linkedin_url not in urls:
+                    urls.append(signal.person_linkedin_url)
+        return urls
 
     def signals_in_tier(self, tier: Tier) -> list[Signal]:
         from taasflow_intent.signals import tier_of  # local import: avoids cycle
@@ -512,6 +549,24 @@ class ScoreCard:
                 f"{self.availability_note}"
             )
         return lines
+
+
+class Lane(str, Enum):
+    """Which queue an account is being evaluated in.
+
+    The two lanes ask different questions, so they cannot share one gate:
+
+    * ``OUTBOUND`` — we found them. The burden of proof is on the hiring
+      evidence, because nobody has expressed interest yet.
+    * ``ENGAGEMENT`` — they came to us. Someone engaged with TaaSFlow's own
+      LinkedIn presence, which is the strongest intent signal available and
+      needs no corroboration to be real. Hiring evidence is still collected
+      and still raises the tier, but requiring it would mean ignoring a person
+      who raised their hand until Apollo catches up.
+    """
+
+    OUTBOUND = "outbound"
+    ENGAGEMENT = "engagement"
 
 
 class Disposition(str, Enum):

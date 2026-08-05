@@ -306,6 +306,102 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_engage(args: argparse.Namespace) -> int:
+    """The MVP: LinkedIn brand engagement in, ranked Teams cards out.
+
+    Costs no Apollo credits. Optionally reads job snapshots collected by
+    ``sync`` so that engagement leads can carry hiring evidence when we happen
+    to have it.
+    """
+    from taasflow_intent.sources import engagement_universe
+    from taasflow_intent.sources.linkedin import (
+        ingest_engagement,
+        parse_engagement_file,
+        parse_lead_list,
+    )
+
+    config = _config(args)
+    if not args.profile:  # the MVP's natural default
+        config.profile = "linkedin_only"
+        config.intent_weights = dict(SCORING_PROFILES["linkedin_only"])
+    as_of = _as_of(args)
+
+    records = parse_engagement_file(args.engagement)
+    ingest = ingest_engagement(records, as_of=as_of)
+    lead_people = (
+        parse_lead_list(Path(args.leads).read_text(), observed_on=as_of)
+        if args.leads
+        else []
+    )
+    snapshots = (
+        SnapshotStore.load(args.snapshots) if getattr(args, "snapshots", None) else None
+    )
+
+    accounts = engagement_universe(
+        ingest,
+        segment=args.segment,
+        as_of=as_of,
+        snapshots=snapshots,
+        lead_people=lead_people,
+    )
+    history = HistoryStore.load(args.history) if args.history else None
+    result = run_cycle(
+        accounts, config, as_of=as_of, history=history, snapshots=snapshots
+    )
+
+    print(f"TaaSFlow Buyer Intent Queue — engagement lane — {as_of.isoformat()}")
+    print(
+        f"{len(records)} engagements from {len(ingest.engaged_urls)} people "
+        f"across {len(ingest.by_domain)} companies"
+    )
+    print(result.summary())
+    print()
+
+    for scored in result.delivered:
+        dossier = result.dossiers[scored.account.domain]
+        print(
+            f"  Tier {dossier.tier}  {dossier.company_name}  "
+            f"fit {dossier.fit_score} / intent {dossier.intent_score} / "
+            f"confidence {dossier.confidence_score}  → {dossier.buyer_name}"
+            f" ({dossier.buyer_title})"
+        )
+        for line in dossier.why_now[:3]:
+            print(f"      · {line}")
+        if dossier.buyer_opening_move:
+            print(f"      → {dossier.buyer_opening_move}")
+
+    if args.verbose:
+        for label, bucket in (
+            ("REVIEW", result.review),
+            ("BELOW THRESHOLD", result.below_threshold),
+            ("REJECTED", result.rejected),
+        ):
+            for scored in bucket:
+                reasons = [
+                    d.reason for d in scored.disqualifications
+                ] or scored.validation_notes
+                print(f"  [{label}] {scored.account.domain}: {'; '.join(reasons[:2])}")
+        for note in ingest.dropped:
+            print(f"  [dropped] {note}")
+
+    if not result.delivered:
+        print("\nNo engagement cleared the thresholds this cycle.")
+
+    if args.deliver or args.dry_run:
+        delivery = TeamsDelivery(
+            webhook_url=args.webhook or config.delivery.webhook_url,
+            dry_run=args.dry_run or not (args.webhook or config.delivery.webhook_url),
+        )
+        sent = delivery.send_cycle(result, config)
+        print(f"\nDelivered {sent} card(s).")
+
+    if history is not None:
+        for scored in result.delivered:
+            history.record_delivery(scored, as_of=as_of)
+        history.save()
+    return 0
+
+
 def _account_to_dict(account) -> dict:
     """Serialise a synced account back into the loader's input shape."""
 
@@ -416,6 +512,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="intent-weight profile (default: whatever the config says)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    engage = sub.add_parser(
+        "engage", help="MVP: LinkedIn brand engagement in, Teams cards out"
+    )
+    engage.add_argument(
+        "--engagement", required=True, help="engagement log (CSV or JSON)"
+    )
+    engage.add_argument("--leads", help="optional Sales Navigator lead-list CSV")
+    engage.add_argument("--segment", default="series_a_c")
+    engage.add_argument("--snapshots", default=str(DEFAULT_SNAPSHOT_PATH))
+    engage.add_argument("--history", default=str(DEFAULT_HISTORY_PATH))
+    engage.add_argument("--webhook", help="Power Automate / Teams webhook URL")
+    engage.add_argument("--deliver", action="store_true")
+    engage.add_argument("--dry-run", action="store_true")
+    engage.add_argument("--verbose", "-v", action="store_true")
+    engage.set_defaults(func=cmd_engage)
 
     sync = sub.add_parser("sync", help="pull Apollo + LinkedIn into an accounts file")
     sync.add_argument("--segment", default="series_a_c")

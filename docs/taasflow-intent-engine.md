@@ -126,7 +126,7 @@ before their account has qualified.
 | `pipeline.py` | Orchestration for one cycle |
 | `snapshots.py` | Job-posting history: what is confirmed active, and the real baseline |
 | `sources/apollo.py` | Apollo client, mappers, credit budget, the cheap gate |
-| `sources/linkedin.py` | Sales Navigator exports, activity log, post classification |
+| `sources/linkedin.py` | Brand engagement, Sales Navigator exports, activity log |
 | `delivery/` | Adaptive Card + Power Automate webhook |
 | `feedback.py` | Outcomes, quality metrics, weight recalibration |
 | `store.py` | Delivery history and suppression |
@@ -266,6 +266,116 @@ one pass, and renormalises so the score still means "out of 100".
 
 ---
 
+## The MVP: the engagement lane
+
+Where the brand is strong, the highest-yield signal is not something you go and
+find — it is people already interacting with you. The MVP runs on that alone,
+**costs no Apollo credits**, and takes about ten minutes a week to feed.
+
+```bash
+python3 -m taasflow_intent engage \
+    --engagement data/engagement.csv --deliver
+```
+
+```
+TaaSFlow Buyer Intent Queue — engagement lane — 2026-08-05
+6 engagements from 5 people across 4 companies
+4 accounts evaluated · 2 delivered · 0 to review · 1 below threshold · 1 rejected
+
+  Tier B  acme.io    fit 60 / intent 78 / confidence 86  → Jane Smith (VP Talent Acquisition)
+      → reply in the thread they started
+  Tier B  globex.com fit 58 / intent 77 / confidence 86  → Marta Kowalski (Head of Global TA)
+      → reply in the thread they started
+```
+
+And the card leads with the only thing that matters on a warm lead:
+
+> **They came to you** — Commented on TaaSFlow hiring content describing their own pain · 2d ago
+>
+> > This is us. We can't find senior backend engineers and the roles have been open for months — how do you handle that?
+>
+> [Open the thread](#)
+
+### Why this is first-party, not a loosened rule
+
+Engagement with **TaaSFlow's own** LinkedIn presence — your post, your page,
+your profile, your DMs — is a first-party signal by the same logic as a visit to
+your own website: it happened on property you control and you watched it happen.
+`SourceKind.LINKEDIN_OWNED` is authoritative for the first-party claim, while
+plain `LINKEDIN` (a stranger's post) is not. So the hiring-evidence rule did not
+have to be weakened to make LinkedIn central; the taxonomy just had to stop
+mislabelling your own audience as third-party inference.
+
+### Two lanes, because they ask different questions
+
+| | Outbound | Engagement |
+| --- | --- | --- |
+| How we found them | we went looking | they came to us |
+| Burden of proof | hiring evidence | the engagement itself |
+| No verified roles | **rejected** | a note on the card |
+| Primary contact | most senior relevant seat | **the person who engaged** |
+| Fit / Intent / Confidence | 80 / 65 / 80 | 55 / **70** / 75 |
+
+Intent is held *higher* in the engagement lane, not lower — the evidence is
+direct rather than inferred, so a lead has less excuse for scoring badly. Fit is
+lower because with no Apollo pull "fit" mostly measures how much we know about
+the company; the hard exclusions (geography, size band, agency, customer,
+do-not-contact) do the real qualifying, and the rest is qualified in the reply.
+
+The engaged person becomes the primary contact even when a more senior title
+sits on the account. Ignoring the commenter to cold-open their CHRO is how a
+warm thread gets wasted; the senior seat becomes the secondary stakeholder.
+
+### Absent evidence is not negative evidence
+
+The lane surfaced a flaw worth stating plainly: scoring "we haven't pulled their
+job postings" the same as "they have no open roles" punishes an account for
+research we chose not to spend credits on. `HiringProfile.measured` separates
+the two. When no pull has happened, the hiring factors leave the *denominator*
+rather than scoring zero, and the card says `hiring evidence is absent, not
+negative`. A measured zero still counts against the account — that one is
+evidence.
+
+### What it still refuses to do
+
+* An engagement with no captured title is not deliverable — no live profile was
+  observed, so employment is unverified.
+* An engagement older than 14 days goes to review: a reply that late reads as
+  cold outreach.
+* A lone reaction from a junior title does not qualify. In the shipped sample,
+  two of four engaged companies are held back.
+* Do-not-contact, existing customers, unsupported geographies and out-of-band
+  company sizes still reject in both lanes.
+
+### Derived patterns
+
+Two things the log gives you that scanning notifications does not:
+
+* **`repeat_brand_engagement`** — the same person interacting more than once.
+  The pattern is the signal.
+* **`colleague_also_engaged`** — two people from one company engaging. That is a
+  buying committee forming, not two coincidences.
+
+### Feeding it
+
+One CSV, maintainable by hand from LinkedIn notifications:
+
+```csv
+person_linkedin_url,person_name,person_title,company,domain,engagement_type,observed_on,url,content_title,text
+https://linkedin.com/in/jane,Jane Smith,VP Talent Acquisition,Acme,acme.io,comment,2026-08-03,https://linkedin.com/posts/taasflow-1,Why shortlists fail,"This is us — we can't find senior backend engineers"
+```
+
+`engagement_type` is one of `message`, `dm_reply`, `comment`, `share`,
+`connection_accepted`, `profile_view`, `reaction`, `follow`. A comment's text is
+scanned for the commenter describing *their own* pain, which scores materially
+higher than a supportive one — and the quote always travels with the signal.
+
+Add `--leads sales_nav.csv` for connection degree and mutual connections, and
+`--snapshots data/job_snapshots.json` to attach hiring evidence for any account
+`sync` has already pulled. Neither is required.
+
+---
+
 ## Running on Apollo + LinkedIn only
 
 The stack is two tools, so each one does the job it is actually good at:
@@ -354,16 +464,16 @@ rather than guessed at.
 `--profile linkedin_first` reweights intent for a stack with no website pixel
 and LinkedIn as the channel:
 
-| Factor | Default | LinkedIn-first |
-| --- | --- | --- |
-| First-party activity | 25 | 10 |
-| Verified openings | 20 | 20 |
-| Hiring acceleration | 15 | 12 |
-| Aged / repeated roles | 15 | 12 |
-| Capacity gap | 10 | 8 |
-| Company trigger | 10 | 10 |
-| Buyer activity | 5 | **18** |
-| Buyer reachability | — | **10** |
+| Factor | Default | `linkedin_first` | `linkedin_only` (MVP) |
+| --- | --- | --- | --- |
+| First-party / brand engagement | 25 | 10 | **45** |
+| Verified openings | 20 | 20 | 15 |
+| Hiring acceleration | 15 | 12 | 4 |
+| Aged / repeated roles | 15 | 12 | 7 |
+| Capacity gap | 10 | 8 | 2 |
+| Company trigger | 10 | 10 | 4 |
+| Buyer activity | 5 | **18** | 8 |
+| Buyer reachability | — | **10** | **15** |
 
 Reachability is new and it earns its place: on a LinkedIn-only channel, a
 verified hiring problem you cannot open a conversation about is a research note,
@@ -406,7 +516,7 @@ Standard library only — Python 3.11+, no dependencies.
 
 ```bash
 python3 scripts/generate_sample_accounts.py     # regenerate the fixture
-python3 -m unittest discover -s tests -t .      # 182 tests
+python3 -m unittest discover -s tests -t .      # 208 tests
 python3 -m taasflow_intent --as-of 2026-08-05 card \
     --accounts data/sample_accounts.json --domain acme.io   # inspect a card
 ```

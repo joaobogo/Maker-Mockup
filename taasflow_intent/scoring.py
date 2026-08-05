@@ -104,7 +104,14 @@ def score_fit(
 
     # -- company size and stage -------------------------------------------
     size = company.employee_count
-    stage_ok = (not segment.stages) or (company.stage in segment.stages)
+    # An unknown stage is not a wrong stage.  Treating them the same way
+    # penalises an account twice for one gap in our data — once through the
+    # reduced unknown-size score, again through this multiplier — and Apollo
+    # returns no funding stage for most private companies.
+    stage_known = bool(company.stage)
+    stage_ok = (
+        (not segment.stages) or (not stage_known) or (company.stage in segment.stages)
+    )
     if size is None:
         size_fraction, size_detail = 0.4, "employee count unknown"
     elif (segment.min_employees is not None and size < segment.min_employees) or (
@@ -115,7 +122,9 @@ def score_fit(
         size_fraction, size_detail = 1.0, f"{size} employees fits {segment.label}"
     if not stage_ok:
         size_fraction *= 0.5
-        size_detail += f"; stage {company.stage or 'unknown'} not in segment"
+        size_detail += f"; stage {company.stage} not in segment"
+    elif not stage_known:
+        size_detail += "; stage unknown"
     if size is not None and size_fraction == 0.0:
         # Being outside the band is disqualifying information, not merely a
         # missing 15 points — without this the remaining factors can still add
@@ -230,7 +239,12 @@ def score_fit(
     )
 
     # -- expected commercial value ----------------------------------------
-    if segment.min_acv and segment.expected_acv:
+    if not profile.measured:
+        # No role volume observed: unknown, not zero.  Scoring it as zero would
+        # punish an account for research we have not done yet.
+        value_fraction = 0.5
+        value_detail = "no role volume observed yet — commercial value unknown"
+    elif segment.min_acv and segment.expected_acv:
         # Scale the segment's expected ACV by how much of its reference role
         # volume this account actually has.
         volume_ratio = clamp01(profile.relevant_count / max(1, segment.min_relevant_openings))
@@ -249,6 +263,16 @@ def score_fit(
         )
     )
 
+    # Without any hiring data these two factors cannot be earned, so they
+    # leave the denominator rather than silently scoring zero — the same rule
+    # applied to first-party activity for net-new accounts.
+    if not profile.measured:
+        card.available_points = 100.0 - w["hiring_model"] - w["role_coverage"]
+        card.availability_note = (
+            "no hiring data pulled for this account yet, so hiring-model fit "
+            "and role coverage could not be assessed"
+        )
+
     # -- buyer authority ---------------------------------------------------
     authority = authority_score(committee, segment)
     if committee.primary:
@@ -266,6 +290,10 @@ def score_fit(
         )
     )
 
+    if not profile.measured:
+        card.factors = [
+            f for f in card.factors if f.key not in ("hiring_model", "role_coverage")
+        ]
     return card
 
 
@@ -546,6 +574,27 @@ def score_intent(
             )
         )
 
+    # Hiring factors we never measured leave the denominator rather than
+    # scoring zero.  A measured zero stays: that one is evidence.
+    if not profile.measured:
+        unmeasured = (
+            "verified_openings",
+            "hiring_acceleration",
+            "aged_roles",
+            "capacity_gap",
+        )
+        card.available_points -= sum(w.get(k, 0.0) for k in unmeasured)
+        card.availability_note = "; ".join(
+            part
+            for part in (
+                card.availability_note,
+                "no job data pulled for this account yet — hiring evidence "
+                "is absent, not negative",
+            )
+            if part
+        )
+        card.factors = [f for f in card.factors if f.key not in unmeasured]
+
     # A profile that zeroes a factor should not show it on the card at all.
     card.factors = [f for f in card.factors if f.max_points > 0]
     return card
@@ -583,11 +632,13 @@ def score_confidence(
 
     # -- source authority --------------------------------------------------
     if citable:
-        authoritative = [e for e in citable if e.source in AUTHORITATIVE_SOURCES]
+        # Authority is per claim: a LinkedIn post is a direct source for
+        # what a buyer said, and not one for whether a role is open.
+        authoritative = [e for e in citable if e.is_authoritative]
         authority_fraction = len(authoritative) / len(citable)
         authority_detail = (
-            f"{len(authoritative)}/{len(citable)} citations from direct sources "
-            "(company site, structured provider, first-party or CRM)"
+            f"{len(authoritative)}/{len(citable)} citations from a source "
+            "authoritative for the claim it supports"
         )
     else:
         authority_fraction, authority_detail = 0.0, "no citable evidence"
@@ -730,10 +781,15 @@ def tier_for(fit: int, intent: int, confidence: int) -> IntentTier:
 
 
 def passes_thresholds(
-    fit: int, intent: int, confidence: int, segment: SegmentConfig
+    fit: int,
+    intent: int,
+    confidence: int,
+    segment: SegmentConfig,
+    *,
+    thresholds=None,
 ) -> tuple[bool, list[str]]:
     failures: list[str] = []
-    t = segment.thresholds
+    t = thresholds or segment.thresholds
     if fit < t.fit:
         failures.append(f"ICP fit {fit} < {t.fit}")
     if intent < t.intent:

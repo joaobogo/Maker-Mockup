@@ -75,6 +75,34 @@ _TIER1 = _defs(
     SignalDefinition("multi_visitor_same_company", Tier.DIRECT_INTENT, "Several people from the company visited", "first_party", 0.9, 30, True),
 )
 
+# -- Tier 1 (LinkedIn brand engagement) ------------------------------------
+# Engagement with TaaSFlow's *own* LinkedIn presence.  These are first-party
+# signals, not inferred behaviour: someone chose to interact with us.  Where
+# the brand is strong, this is the highest-yield surface available and it costs
+# nothing to collect — LinkedIn notifications already contain it.
+#
+# They all require a LINKEDIN_OWNED (or first-party) source, so an engagement
+# nobody actually observed cannot be asserted into existence.
+
+_BRAND_ENGAGEMENT = _defs(
+    SignalDefinition("inbound_message", Tier.DIRECT_INTENT, "Sent TaaSFlow a message", "first_party", 1.0, 60, True),
+    SignalDefinition("replied_to_taasflow_dm", Tier.DIRECT_INTENT, "Replied to a TaaSFlow message", "first_party", 0.95, 60, True),
+    SignalDefinition("commented_taasflow_post", Tier.DIRECT_INTENT, "Commented on a TaaSFlow post", "first_party", 0.9, 45, True),
+    SignalDefinition("commented_hiring_pain", Tier.DIRECT_INTENT, "Commented on TaaSFlow hiring content describing their own pain", "first_party", 1.0, 45, True),
+    SignalDefinition("shared_taasflow_content", Tier.DIRECT_INTENT, "Shared TaaSFlow content", "first_party", 0.85, 45, True),
+    SignalDefinition("accepted_connection", Tier.DIRECT_INTENT, "Accepted a TaaSFlow connection request", "first_party", 0.6, 60, True),
+    SignalDefinition("viewed_taasflow_profile", Tier.DIRECT_INTENT, "Viewed a TaaSFlow profile", "first_party", 0.7, 30, True),
+    SignalDefinition("reacted_taasflow_post", Tier.DIRECT_INTENT, "Reacted to a TaaSFlow post", "first_party", 0.5, 30, True),
+    SignalDefinition("followed_company_page", Tier.DIRECT_INTENT, "Followed the TaaSFlow page", "first_party", 0.6, 90, True),
+    SignalDefinition("repeat_brand_engagement", Tier.DIRECT_INTENT, "Engaged with TaaSFlow more than once", "first_party", 0.95, 45, True),
+    SignalDefinition("colleague_also_engaged", Tier.DIRECT_INTENT, "A colleague engaged with TaaSFlow too", "first_party", 0.9, 45, True),
+)
+
+#: Signals that mean "this person came to us", used to pick the lane and the
+#: primary contact.
+BRAND_ENGAGEMENT_KEYS: frozenset[str] = frozenset(_BRAND_ENGAGEMENT)
+
+
 # -- Tier 2: confirmed hiring pressure -------------------------------------
 # Most Tier 2 facts are computed from job data in :mod:`taasflow_intent.hiring`
 # rather than asserted.  The entries here let a provider assert them directly;
@@ -163,6 +191,7 @@ _TIER5 = _defs(
 
 SIGNAL_REGISTRY: dict[str, SignalDefinition] = {
     **_TIER1,
+    **_BRAND_ENGAGEMENT,
     **_TIER2,
     **_TIER3,
     **_TIER4,
@@ -307,6 +336,19 @@ def group_events(signals: list[Signal]) -> EventMap:
             if s is not group.primary:
                 event_map.suppressed.append((s.key, group.event_key))
     return event_map
+
+
+def brand_engagement(signals: list[Signal]) -> list[Signal]:
+    """Signals showing someone engaged with TaaSFlow's own presence."""
+    return [s for s in signals if s.key in BRAND_ENGAGEMENT_KEYS]
+
+
+def engagement_depth(signals: list[Signal]) -> float:
+    """0..1 strength of the strongest brand engagement present."""
+    engaged = brand_engagement(signals)
+    if not engaged:
+        return 0.0
+    return max(SIGNAL_REGISTRY[s.key].strength for s in engaged)
 
 
 def collect_evidence(signals: list[Signal]) -> list[Evidence]:

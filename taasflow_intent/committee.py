@@ -94,8 +94,16 @@ def build_committee(
     as_of: date,
     policy: SignalPolicy,
     max_secondary: int = 2,
+    engaged_urls: tuple[str, ...] | list[str] = (),
 ) -> BuyingCommittee:
-    """Select one primary buyer and up to ``max_secondary`` stakeholders."""
+    """Select one primary buyer and up to ``max_secondary`` stakeholders.
+
+    ``engaged_urls`` are people who engaged with TaaSFlow's own LinkedIn
+    presence. If one of them is deliverable they become the primary contact
+    even when a more senior title exists on the account: you reply to the
+    person who spoke to you, and route to their boss afterwards. Ignoring the
+    commenter to cold-open their CHRO is how a warm thread gets wasted.
+    """
     committee = BuyingCommittee()
     eligible: list[Person] = []
 
@@ -105,7 +113,11 @@ def build_committee(
         if not ok:
             committee.rejected.append((person, reason))
             continue
-        if person.role is BuyerRole.OTHER:
+        if person.role is BuyerRole.OTHER and person.linkedin_url.rstrip(
+            "/"
+        ) not in {u.rstrip("/") for u in engaged_urls}:
+            # An engaged person stays in even with an off-profile title: they
+            # started the conversation, and they can route us internally.
             committee.rejected.append((person, "title has no buyer relevance"))
             continue
         eligible.append(person)
@@ -113,9 +125,17 @@ def build_committee(
     if not eligible:
         return committee
 
-    def rank(p: Person) -> tuple[int, float, str]:
-        # Authority first, then reachability, then a stable tiebreak.
-        return (_authority_rank(p.role, segment), -p.activity_score, p.name)
+    engaged = {url.rstrip("/") for url in engaged_urls}
+
+    def rank(p: Person) -> tuple[int, int, float, str]:
+        # Someone who engaged with us outranks a colder, more senior seat.
+        came_to_us = 0 if p.linkedin_url.rstrip("/") in engaged else 1
+        return (
+            came_to_us,
+            _authority_rank(p.role, segment),
+            -p.reachability(as_of),
+            p.name,
+        )
 
     eligible.sort(key=rank)
 
