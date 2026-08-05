@@ -22,7 +22,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator, Sequence, TextIO
+from typing import Callable, Iterator, Sequence, TextIO
 
 from . import classify as classify_mod
 from . import syntax as syntax_mod
@@ -95,6 +95,7 @@ class RunConfig:
     progress_every: int = 250_000
     write_domains: bool = True
     quiet: bool = False
+    on_event: "Callable[[dict], None] | None" = None
 
 
 @dataclass
@@ -249,6 +250,21 @@ class Pipeline:
         if not self.config.quiet:
             print(message, file=sys.stderr, flush=True)
 
+    def _event(self, phase: str, **fields) -> None:
+        """Emit structured progress for anything driving this programmatically.
+
+        The log lines are for humans watching a terminal; a UI needs numbers
+        it can put in a progress bar without parsing prose.
+        """
+        if self.config.on_event is not None:
+            payload = {"phase": phase}
+            payload.update(fields)
+            try:
+                self.config.on_event(payload)
+            except Exception:
+                # A broken listener must never take the run down with it.
+                pass
+
     def _iter_rows(self) -> Iterator[list[str]]:
         """Yield data rows, skipping the header when there is one."""
         with open_text(self.config.input_path) as handle:
@@ -321,9 +337,18 @@ class Pipeline:
                     f"  scan: {stats.total_rows:,} rows "
                     f"({rate:,.0f}/s) · {len(domains):,} distinct domains"
                 )
+            if stats.total_rows % 25_000 == 0:
+                self._event(
+                    "scan", rows=stats.total_rows, domains=len(domains),
+                    rate=meter.rate(stats.total_rows),
+                )
 
         stats.unique_domains = len(domains)
         stats.seconds_scan = time.monotonic() - started
+        self._event(
+            "scan_done", rows=stats.total_rows, domains=len(domains),
+            valid=stats.syntax_valid, seconds=stats.seconds_scan,
+        )
         self._log(
             f"scan complete: {stats.total_rows:,} rows in "
             f"{stats.seconds_scan:,.1f}s · {stats.syntax_valid:,} syntactically valid "
@@ -357,11 +382,16 @@ class Pipeline:
             limiter_box: list = []
 
             def progress(done: int, total: int, counts: Counter) -> None:
-                if self.config.quiet:
-                    return
                 rate = meter.rate(done)
+                if self.config.quiet:
+                    self._event(
+                        "dns", done=done, total=total, rate=rate,
+                        live=counts.get("mx_ok", 0) + counts.get("a_fallback", 0),
+                    )
+                    return
                 eta = meter.eta_seconds(done, total)
                 live = counts.get("mx_ok", 0) + counts.get("a_fallback", 0)
+                self._event("dns", done=done, total=total, rate=rate, live=live)
                 paced = f", {limiter_box[0].qps:,.0f} qps" if limiter_box else ""
                 self._log(
                     f"  dns: {done:,}/{total:,} ({rate:,.0f}/s{paced}, "
@@ -382,6 +412,10 @@ class Pipeline:
 
         statuses = cache.fresh_statuses()
         self.stats.seconds_dns = time.monotonic() - started
+        self._event(
+            "dns_done", resolved=self.stats.domains_resolved_now,
+            cached=self.stats.domains_from_cache, seconds=self.stats.seconds_dns,
+        )
         self._log(f"DNS complete in {self.stats.seconds_dns / 60:,.1f}m")
         return statuses
 
@@ -507,6 +541,11 @@ class Pipeline:
                     classification.typo_suggestion,
                 )
 
+                if processed % 25_000 == 0:
+                    self._event(
+                        "write", rows=processed, total=stats.total_rows,
+                        kept=stats.kept, rejected=stats.rejected,
+                    )
                 if processed % self.config.progress_every == 0 and not self.config.quiet:
                     self._log(
                         f"  write: {processed:,} rows "

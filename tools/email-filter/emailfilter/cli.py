@@ -469,6 +469,45 @@ def _write_verify_outputs(
     return paths
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the local web interface."""
+    from .web import serve
+
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not args.allow_remote:
+        print(
+            f"error: refusing to bind {args.host}. This interface has no "
+            "authentication and can read any CSV path the machine can see. "
+            "Pass --allow-remote if you understand that and the network is "
+            "trusted.",
+            file=sys.stderr,
+        )
+        return 2
+
+    server = serve(
+        host=args.host,
+        port=args.port,
+        workdir=Path(args.workdir),
+        cache_path=Path(args.cache),
+        verbose=args.verbose,
+    )
+    shown = "localhost" if args.host in ("127.0.0.1", "::1") else args.host
+    print(f"emailfilter ui  →  http://{shown}:{args.port}", file=sys.stderr)
+    print(f"runs stored in  {Path(args.workdir).resolve()}", file=sys.stderr)
+    if args.allow_remote:
+        print(
+            "WARNING: reachable off this machine, with no authentication.",
+            file=sys.stderr,
+        )
+    print("Ctrl-C to stop.", file=sys.stderr)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nstopping", file=sys.stderr)
+    finally:
+        server.server_close()
+    return 0
+
+
 def cmd_sample(args: argparse.Namespace) -> int:
     """Generate a synthetic list for benchmarking and smoke tests."""
     rng = random.Random(args.seed)
@@ -662,6 +701,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_dns_args(p_verify)
     p_verify.set_defaults(func=cmd_verify)
+
+    # serve --------------------------------------------------------------
+    p_serve = sub.add_parser(
+        "serve",
+        help="run the local web interface",
+        description=(
+            "Serve a browser interface for the filtering pipeline: choose a "
+            "list, watch it run, read the funnel and cost model, download the "
+            "buckets. Binds to localhost only unless told otherwise."
+        ),
+    )
+    p_serve.add_argument("--host", default="127.0.0.1", metavar="ADDR")
+    p_serve.add_argument("--port", type=int, default=8000, metavar="N")
+    p_serve.add_argument(
+        "--workdir", default="runs", metavar="DIR",
+        help="where run outputs are stored (default: runs)",
+    )
+    p_serve.add_argument("--cache", default="domain-cache.sqlite", metavar="PATH")
+    p_serve.add_argument(
+        "--allow-remote", action="store_true",
+        help="permit binding a non-loopback address. There is no "
+        "authentication, so only do this on a trusted network",
+    )
+    p_serve.add_argument("-v", "--verbose", action="store_true", help="log HTTP requests")
+    p_serve.set_defaults(func=cmd_serve)
 
     # sample -------------------------------------------------------------
     p_sample = sub.add_parser("sample", help="generate a synthetic list for testing")

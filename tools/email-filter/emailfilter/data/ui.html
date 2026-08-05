@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>emailfilter</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%235b9dff'/%3E%3Cpath d='M3 5.5h10v5H3z' fill='none' stroke='white' stroke-width='1.2'/%3E%3Cpath d='M3 5.8l5 3.2 5-3.2' fill='none' stroke='white' stroke-width='1.2'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --panel-2: #1e222b;
+  --line: #2a2f3a;
+  --text: #e6e9ef;
+  --muted: #9aa4b6;
+  --accent: #5b9dff;
+  --good: #3ecf8e;
+  --warn: #f2b544;
+  --bad: #f2686c;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --panel-2: #f0f2f5; --line: #dde1e8;
+    --text: #171a21; --muted: #5c6675; --accent: #2a6fd4;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+header {
+  padding: 20px 28px; border-bottom: 1px solid var(--line);
+  display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+}
+header h1 { margin: 0; font-size: 19px; letter-spacing: -0.01em; }
+header .sub { color: var(--muted); font-size: 13px; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 28px 64px; }
+.grid { display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+.card {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 20px; margin-bottom: 20px;
+}
+.card h2 { margin: 0 0 4px; font-size: 15px; }
+.card .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+
+label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+input[type=text], input[type=number], select {
+  width: 100%; padding: 9px 11px; background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; font-size: 14px;
+}
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.row { display: flex; gap: 10px; align-items: flex-end; }
+.row > * { flex: 1; }
+.row > .shrink { flex: 0 0 auto; }
+
+button {
+  padding: 10px 16px; border-radius: 8px; border: 1px solid transparent;
+  background: var(--accent); color: #fff; font-size: 14px; font-weight: 600;
+  cursor: pointer;
+}
+button.secondary { background: var(--panel-2); color: var(--text); border-color: var(--line); font-weight: 500; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap: 10px 18px; margin-top: 4px; }
+.check { display: flex; gap: 9px; align-items: flex-start; font-size: 13.5px; color: var(--text); }
+.check input { margin-top: 3px; }
+.check span small { display: block; color: var(--muted); font-size: 12px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+.pill.queued { background: #6b727f33; color: var(--muted); }
+.pill.running { background: #5b9dff26; color: var(--accent); }
+.pill.done { background: #3ecf8e26; color: var(--good); }
+.pill.error { background: #f2686c26; color: var(--bad); }
+
+.joblist { list-style: none; margin: 0; padding: 0; }
+.joblist li {
+  padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px;
+  margin-bottom: 8px; cursor: pointer; background: var(--panel-2);
+}
+.joblist li.active { border-color: var(--accent); }
+.joblist .nm { font-size: 13.5px; word-break: break-all; }
+.joblist .mt { color: var(--muted); font-size: 12px; margin-top: 3px; }
+
+.bar { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
+.bar > i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+
+.funnel { display: grid; gap: 8px; margin-top: 6px; }
+.fr { display: grid; grid-template-columns: 190px 1fr 130px; gap: 12px; align-items: center; font-size: 13.5px; }
+@media (max-width: 640px) { .fr { grid-template-columns: 120px 1fr 90px; } }
+.fr .track { height: 20px; background: var(--panel-2); border-radius: 5px; overflow: hidden; }
+.fr .track > i { display: block; height: 100%; }
+.fr .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.fr.keep .track > i { background: var(--good); }
+.fr.drop .track > i { background: var(--bad); }
+.fr.rev  .track > i { background: var(--warn); }
+.fr.all  .track > i { background: var(--muted); }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap: 12px; margin-bottom: 4px; }
+.stat { background: var(--panel-2); border-radius: 8px; padding: 12px 14px; }
+.stat .k { color: var(--muted); font-size: 12px; }
+.stat .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stat .v.good { color: var(--good); }
+
+.dl { display: flex; flex-wrap: wrap; gap: 8px; }
+.dl a {
+  text-decoration: none; padding: 8px 13px; border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font-size: 13.5px;
+}
+.dl a.primary { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.err { background: #f2686c1a; border: 1px solid var(--bad); color: var(--bad);
+       padding: 11px 13px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; }
+.note { color: var(--muted); font-size: 12.5px; margin-top: 12px; }
+.tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.tabs button { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
+.tabs button.on { background: var(--accent); color: #fff; border-color: transparent; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>emailfilter</h1>
+  <span class="sub">bulk list triage &mdash; parse, dedupe, resolve, score</span>
+</header>
+
+<main>
+<div class="grid">
+  <div>
+    <div class="card">
+      <h2>New run</h2>
+      <p class="hint">Point it at a CSV on this machine, or upload a smaller one.</p>
+
+      <div class="tabs">
+        <button id="tab-path" class="on" type="button">Server path</button>
+        <button id="tab-upload" type="button">Upload</button>
+      </div>
+
+      <div id="pane-path">
+        <div class="row">
+          <div>
+            <label for="path">Path to CSV (.csv or .csv.gz)</label>
+            <input type="text" id="path" class="mono" placeholder="/home/you/leads.csv">
+          </div>
+          <div class="shrink"><button class="secondary" id="peek" type="button">Preview</button></div>
+        </div>
+        <div id="preview" class="hidden" style="margin-top:14px"></div>
+      </div>
+
+      <div id="pane-upload" class="hidden">
+        <label for="file">CSV file (up to 256 MB)</label>
+        <input type="file" id="file" accept=".csv,.gz,.tsv,.txt">
+        <p class="note">For very large lists use a server path instead &mdash; pushing hundreds of
+        megabytes through a browser form takes longer than the filtering does.</p>
+      </div>
+
+      <div style="margin-top:18px">
+        <div class="opts">
+          <label class="check"><input type="checkbox" id="o_disposable" checked>
+            <span>Drop disposable domains<small>throwaway mailboxes</small></span></label>
+          <label class="check"><input type="checkbox" id="o_role">
+            <span>Drop role accounts<small>info@, sales@, support@</small></span></label>
+          <label class="check"><input type="checkbox" id="o_free">
+            <span>Drop free providers<small>gmail.com, yahoo.com</small></span></label>
+          <label class="check"><input type="checkbox" id="o_dedupe" checked>
+            <span>Remove duplicates<small>keeps the first occurrence</small></span></label>
+          <label class="check"><input type="checkbox" id="o_unknown">
+            <span>Drop unresolved domains<small>off by default &mdash; a DNS hiccup is not evidence</small></span></label>
+          <label class="check"><input type="checkbox" id="o_sort" checked>
+            <span>Sort output by score<small>best first, for capped budgets</small></span></label>
+          <label class="check"><input type="checkbox" id="o_skipdns">
+            <span>Skip DNS<small>syntax and policy only, seconds not hours</small></span></label>
+        </div>
+
+        <div class="row" style="margin-top:16px">
+          <div><label for="o_threshold">Reject below score</label>
+            <input type="number" id="o_threshold" value="30" min="0" max="100"></div>
+          <div><label for="o_price">Vendor price per address (USD)</label>
+            <input type="number" id="o_price" value="0.0008" step="0.0001" min="0"></div>
+          <div><label for="o_limit">Row limit (blank = all)</label>
+            <input type="number" id="o_limit" placeholder="all" min="1"></div>
+        </div>
+
+        <div style="margin-top:18px; display:flex; gap:10px; align-items:center">
+          <button id="run" type="button">Run filter</button>
+          <span id="submit-msg" class="note" style="margin:0"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="detail"></div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Runs</h2>
+      <p class="hint">One at a time, newest first.</p>
+      <ul class="joblist" id="jobs"><li class="mt">Nothing yet.</li></ul>
+    </div>
+  </div>
+</div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => (n === null || n === undefined) ? "—" : Number(n).toLocaleString();
+const money = (n) => "$" + Number(n || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+// Per-address prices are fractions of a cent, so a 2dp total format
+// renders them as "$0.00". Show enough digits to see the rate.
+const rate = (n) => "$" + Number(n || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 5});
+const pct = (a, b) => b ? (a / b * 100) : 0;
+
+let selected = null;
+let useUpload = false;
+
+$("tab-path").onclick = () => setTab(false);
+$("tab-upload").onclick = () => setTab(true);
+function setTab(upload) {
+  useUpload = upload;
+  $("tab-path").classList.toggle("on", !upload);
+  $("tab-upload").classList.toggle("on", upload);
+  $("pane-path").classList.toggle("hidden", upload);
+  $("pane-upload").classList.toggle("hidden", !upload);
+}
+
+function options() {
+  const limit = $("o_limit").value.trim();
+  return {
+    drop_disposable: $("o_disposable").checked,
+    drop_role: $("o_role").checked,
+    drop_free: $("o_free").checked,
+    dedupe: $("o_dedupe").checked,
+    drop_unknown: $("o_unknown").checked,
+    sort_by_score: $("o_sort").checked,
+    skip_dns: $("o_skipdns").checked,
+    reject_below: parseInt($("o_threshold").value || "30", 10),
+    price_per_email: parseFloat($("o_price").value || "0.0008"),
+    limit: limit ? parseInt(limit, 10) : null,
+  };
+}
+
+$("peek").onclick = async () => {
+  const path = $("path").value.trim();
+  const box = $("preview");
+  if (!path) { box.className = ""; box.innerHTML = '<div class="err">Enter a path first.</div>'; return; }
+  box.className = "";
+  box.innerHTML = '<p class="note">Reading…</p>';
+  const res = await fetch("/api/preview?path=" + encodeURIComponent(path));
+  const data = await res.json();
+  if (data.error) { box.innerHTML = '<div class="err">' + esc(data.error) + "</div>"; return; }
+  const head = data.header.map((h) => "<th>" + esc(h) + "</th>").join("");
+  const body = data.sample.map((r) => "<tr>" + r.map((c) => "<td>" + esc(c) + "</td>").join("") + "</tr>").join("");
+  box.innerHTML =
+    '<p class="note" style="margin-top:0">' + fmt(data.size) + " bytes · delimiter " +
+    "<code>" + esc(data.delimiter === "\t" ? "\\t" : data.delimiter) + "</code></p>" +
+    '<div class="scroll"><table><thead><tr>' + head + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+};
+
+$("run").onclick = async () => {
+  const btn = $("run"), msg = $("submit-msg");
+  btn.disabled = true; msg.textContent = "Submitting…";
+  try {
+    let res;
+    if (useUpload) {
+      const f = $("file").files[0];
+      if (!f) throw new Error("Choose a file first.");
+      const fd = new FormData();
+      fd.append("options", JSON.stringify(options()));
+      fd.append("file", f);
+      res = await fetch("/api/jobs", { method: "POST", body: fd });
+    } else {
+      const path = $("path").value.trim();
+      if (!path) throw new Error("Enter a path first.");
+      res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, options: options() }),
+      });
+    }
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    selected = data.id;
+    msg.textContent = "Queued.";
+    setTimeout(() => { if (msg.textContent === "Queued.") msg.textContent = ""; }, 4000);
+    await refresh();
+  } catch (e) {
+    msg.innerHTML = '<span style="color:var(--bad)">' + esc(e.message) + "</span>";
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+function esc(s) {
+  return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+async function refresh() {
+  let jobs = [];
+  try { jobs = (await (await fetch("/api/jobs")).json()).jobs || []; } catch (e) { return; }
+
+  $("jobs").innerHTML = jobs.length ? jobs.map((j) =>
+    '<li class="' + (j.id === selected ? "active" : "") + '" data-id="' + j.id + '">' +
+      '<div class="nm">' + esc(j.name) + "</div>" +
+      '<div class="mt"><span class="pill ' + j.status + '">' + j.status + "</span> " +
+      (j.status === "running" ? esc(j.phase) + " · " : "") +
+      Math.round(j.elapsed) + "s</div></li>").join("")
+    : '<li class="mt">Nothing yet.</li>';
+
+  for (const li of $("jobs").querySelectorAll("li[data-id]")) {
+    li.onclick = () => { selected = li.dataset.id; refresh(); };
+  }
+
+  if (!selected && jobs.length) selected = jobs[0].id;
+  const job = jobs.find((j) => j.id === selected);
+  $("detail").innerHTML = job ? render(job) : "";
+  return jobs.some((j) => j.status === "running" || j.status === "queued");
+}
+
+function render(j) {
+  if (j.status === "error") {
+    return '<div class="card"><h2>Run failed</h2><div class="err">' + esc(j.error) + "</div></div>";
+  }
+  if (j.status !== "done") {
+    const p = j.progress || {};
+    let label = "Starting…", frac = null;
+    if (j.phase === "scan") { label = "Reading and validating — " + fmt(p.rows) + " rows, " + fmt(p.domains) + " domains found"; }
+    else if (j.phase === "dns") { label = "Resolving domains — " + fmt(p.done) + " of " + fmt(p.total); frac = p.total ? p.done / p.total : null; }
+    else if (j.phase === "write") { label = "Writing results — " + fmt(p.rows) + " of " + fmt(p.total); frac = p.total ? p.rows / p.total : null; }
+    return '<div class="card"><h2>' + esc(j.name) + ' <span class="pill running">running</span></h2>' +
+      '<p class="hint">' + esc(label) + "</p>" +
+      '<div class="bar"><i style="width:' + (frac === null ? 100 : Math.round(frac * 100)) + '%' +
+      (frac === null ? ";opacity:.35" : "") + '"></i></div></div>';
+  }
+
+  const s = j.stats || {}, t = s.totals || {}, b = s.buckets || {}, c = s.cost_model || {};
+  const total = t.rows_read || 0;
+  const keep = b.verify || 0, drop = b.reject || 0, rev = b.review || 0;
+
+  const fr = (cls, name, v) =>
+    '<div class="fr ' + cls + '"><div>' + name + "</div>" +
+    '<div class="track"><i style="width:' + pct(v, total).toFixed(1) + '%"></i></div>' +
+    '<div class="val">' + fmt(v) + " · " + pct(v, total).toFixed(1) + "%</div></div>";
+
+  const tbl = (title, obj, cap) => {
+    const rows = Object.entries(obj || {}).slice(0, cap || 12);
+    if (!rows.length) return "";
+    return '<div class="card"><h2>' + title + "</h2><div class='scroll'><table><tbody>" +
+      rows.map(([k, v]) => "<tr><td><code>" + esc(k) + "</code></td><td class='num'>" + fmt(v) + "</td></tr>").join("") +
+      "</tbody></table></div></div>";
+  };
+
+  const dl = (key, label, primary) =>
+    (j.downloads || []).includes(key)
+      ? '<a class="' + (primary ? "primary" : "") + '" href="/api/jobs/' + j.id + "/download/" + key + '">' + label + "</a>"
+      : "";
+
+  return (
+    '<div class="card"><h2>' + esc(j.name) + ' <span class="pill done">done</span></h2>' +
+    '<p class="hint">' + fmt(total) + " rows in " + Math.round(j.elapsed) + "s</p>" +
+    '<div class="funnel">' +
+      fr("all", "Rows read", total) +
+      fr("drop", "Failed syntax", t.syntax_invalid || 0) +
+      fr("drop", "Duplicates", t.duplicates || 0) +
+      fr("drop", "Rejected total", drop) +
+      fr("rev", "Held for review", rev) +
+      fr("keep", "Kept to verify", keep) +
+    "</div></div>" +
+
+    '<div class="card"><h2>Cost</h2>' +
+    '<p class="hint">At ' + rate(c.price_per_email) + " per address.</p>" +
+    '<div class="stats">' +
+      '<div class="stat"><div class="k">Raw list to vendor</div><div class="v">' + money(c.cost_without_filter) + "</div></div>" +
+      '<div class="stat"><div class="k">After this filter</div><div class="v">' + money(c.cost_with_filter) + "</div></div>" +
+      '<div class="stat"><div class="k">Saved</div><div class="v good">' + money(c.savings) + "</div></div>" +
+      '<div class="stat"><div class="k">Filtered out</div><div class="v">' + pct(drop + rev, total).toFixed(1) + "%</div></div>" +
+    "</div>" +
+    '<p class="note">Addresses in <code>verify.csv</code> have valid syntax on a domain that can ' +
+    "receive mail. Whether each mailbox exists needs SMTP — run <code>emailfilter verify</code> " +
+    "or send that file to a vendor.</p></div>" +
+
+    '<div class="card"><h2>Download</h2><div class="dl">' +
+      dl("verify", "verify.csv — send to vendor", true) +
+      dl("rejected", "rejected.csv") + dl("review", "review.csv") +
+      dl("domains", "domains.csv") + dl("report", "report.md") + dl("report_json", "report.json") +
+    "</div></div>" +
+
+    tbl("Domain outcomes", s.domain_statuses) +
+    tbl("Why addresses failed syntax", s.syntax_failures) +
+    tbl("Flags", s.flags)
+  );
+}
+
+(async function loop() {
+  const busy = await refresh();
+  setTimeout(loop, busy ? 900 : 4000);
+})();
+</script>
+</body>
+</html>
