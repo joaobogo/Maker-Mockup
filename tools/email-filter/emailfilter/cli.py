@@ -139,6 +139,7 @@ def cmd_filter(args: argparse.Namespace) -> int:
         dedupe=not args.no_dedupe,
         aggressive_dedupe=args.aggressive_dedupe,
         detect_typos=not args.no_typo_check,
+        sort_by_score=args.sort_by_score,
         policy=_policy_from_args(args),
         concurrency=args.concurrency,
         resolvers=[r.strip() for r in args.resolvers.split(",") if r.strip()],
@@ -544,6 +545,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_filter.add_argument(
         "--no-typo-check", action="store_true", help="skip near-miss domain detection"
+    )
+    p_filter.add_argument(
+        "--sort-by-score", action="store_true",
+        help="write verify.csv ordered best-first, so a capped budget can take "
+        "the top slice of the file rather than an arbitrary one",
     )
     p_filter.add_argument(
         "--no-domain-report", action="store_true", help="skip writing domains.csv"

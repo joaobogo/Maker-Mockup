@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import gzip
 import hashlib
+import shutil
 import sys
 import time
 from collections import Counter
@@ -81,6 +82,7 @@ class RunConfig:
     dedupe: bool = True
     aggressive_dedupe: bool = False
     detect_typos: bool = True
+    sort_by_score: bool = False
     policy: Policy = field(default_factory=Policy)
     concurrency: int = 50
     resolvers: Sequence[str] = ()
@@ -212,6 +214,25 @@ def _hash64(value: str) -> int:
     an acceptable price for keeping the run inside RAM.
     """
     return int.from_bytes(hashlib.blake2b(value.encode("utf-8"), digest_size=8).digest(), "big")
+
+
+class _ScoreShardWriter:
+    """Writer facade that routes each row to the shard for its score.
+
+    Stands in for a ``csv.writer`` so the emit path does not need to know
+    whether sorting is on.
+    """
+
+    def __init__(self, shard_writers: dict, score_index: int):
+        self._shards = shard_writers
+        self._score_index = score_index
+
+    def writerow(self, row: list) -> None:
+        try:
+            score = int(row[self._score_index])
+        except (ValueError, IndexError, TypeError):
+            score = 0
+        self._shards[max(0, min(100, score))].writerow(row)
 
 
 class Pipeline:
@@ -386,6 +407,26 @@ class Pipeline:
             writer.writerow(list(self._header) + list(OUTPUT_COLUMNS))
             writers[bucket] = writer
 
+        # Sorting the kept rows by score means a capped budget can take the
+        # top slice of the file rather than a random one. Scores are integers
+        # 0-100, so this is a counting sort over 101 shard files: one linear
+        # pass, constant memory, and it does not care that the file has ten
+        # million rows in it.
+        shards: dict[int, TextIO] = {}
+        shard_writers: dict[int, csv.writer] = {}  # type: ignore[valid-type]
+        shard_dir = out_dir / ".sort"
+        if self.config.sort_by_score:
+            shard_dir.mkdir(parents=True, exist_ok=True)
+            for score in range(101):
+                handle = open(
+                    shard_dir / f"{score:03d}.csv", "w", encoding="utf-8", newline=""
+                )
+                shards[score] = handle
+                shard_writers[score] = csv.writer(handle)
+            writers[BUCKET_VERIFY] = _ScoreShardWriter(
+                shard_writers, len(self._header) + 1
+            )
+
         seen: set[int] = set()
         stats = self.stats
         policy = self.config.policy
@@ -475,6 +516,11 @@ class Pipeline:
         finally:
             for handle in handles.values():
                 handle.close()
+            for handle in shards.values():
+                handle.close()
+
+        if self.config.sort_by_score:
+            self._merge_score_shards(paths[BUCKET_VERIFY], shard_dir)
 
         stats.seconds_write = time.monotonic() - started
         self._log(
@@ -483,6 +529,21 @@ class Pipeline:
             f"{stats.review:,} to review"
         )
         return paths
+
+    def _merge_score_shards(self, target: Path, shard_dir: Path) -> None:
+        """Concatenate the score shards into one file, best first."""
+        with open(target, "a", encoding="utf-8", newline="") as out:
+            for score in range(100, -1, -1):
+                shard = shard_dir / f"{score:03d}.csv"
+                if not shard.exists():
+                    continue
+                with open(shard, "r", encoding="utf-8", newline="") as handle:
+                    shutil.copyfileobj(handle, out)
+                shard.unlink()
+        try:
+            shard_dir.rmdir()
+        except OSError:
+            pass
 
     def _emit(
         self,

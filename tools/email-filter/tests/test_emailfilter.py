@@ -544,6 +544,39 @@ class TestPipelineEndToEnd(unittest.TestCase):
         self.assertEqual(stats.malformed_rows, 1)
         self.assertEqual(len(self._rows(paths["verify"])), 1)
 
+    def test_sort_by_score_orders_verify_best_first(self):
+        _, paths, _ = self._run(sort_by_score=True)
+        rows = self._rows(paths["verify"])
+        scores = [int(r["ef_score"]) for r in rows]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        # The header must survive the shard merge, and no row may be lost.
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(set(rows[0].keys()) & {"first_name", "ef_email"},
+                         {"first_name", "ef_email"})
+
+    def test_sort_leaves_no_temporary_files(self):
+        _, paths, root = self._run(sort_by_score=True)
+        self.assertFalse((root / "out" / ".sort").exists())
+
+    def test_sorted_and_unsorted_hold_the_same_rows(self):
+        _, unsorted_paths, _ = self._run()
+        _, sorted_paths, _ = self._run(sort_by_score=True)
+        self.assertEqual(
+            {r["ef_email"] for r in self._rows(unsorted_paths["verify"])},
+            {r["ef_email"] for r in self._rows(sorted_paths["verify"])},
+        )
+
+    def test_sort_handles_a_wide_score_spread(self):
+        rows = ["email"]
+        # Mix of syntax failures, disposables and live-ish domains so the
+        # kept set spans several score bands.
+        for i in range(200):
+            rows.append(f"user{i}@example{i % 7}.com")
+        _, paths, _ = self._run(csv_text="\n".join(rows) + "\n", sort_by_score=True)
+        scores = [int(r["ef_score"]) for r in self._rows(paths["verify"])]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        self.assertEqual(len(scores), 200)
+
     def test_reports_written(self):
         stats, _, root = self._run()
         json_path, md_path = report.write_reports(
