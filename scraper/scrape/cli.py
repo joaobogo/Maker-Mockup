@@ -9,9 +9,10 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import export
+from . import export, recipes as recipes_mod
 from .db import DEFAULT_DB, Store
 from .http import Http
+from .runner import collect
 from .sources import jobs as jobs_src
 from .sources import maps as maps_src
 from .sources import website as web_src
@@ -34,34 +35,75 @@ def _http(delay: float, robots: bool) -> Http:
 
 
 def _collect(records: Iterator, store: Store, kind: str, source: str, query: str, out: Optional[str]):
-    """Drain a source into the DB, printing as it goes."""
-    run_id = store.start_run(kind, source, query)
-    new = total = 0
-    saved = []
-    try:
-        for record in records:
-            total += 1
-            is_new = store.save(record, run_id)
-            new += is_new
-            saved.append(record)
-            label = getattr(record, "title", None) or getattr(record, "name", None) or record.url
-            console.print(f"  [green]+[/]" if is_new else "  [dim]·[/]", f"[dim]{label[:90]}[/]")
-    except KeyboardInterrupt:
-        store.end_run(run_id, total, "interrupted")
-        console.print("[yellow]interrupted — partial results kept[/]")
-    except Exception as exc:
-        store.end_run(run_id, total, "error", str(exc))
-        console.print(f"[red]error:[/] {exc}")
+    """Drain a source into the DB, then exit non-zero if it failed."""
+    result = collect(records, store, kind, source, query, out=out, console=console)
+    console.print(f"[dim]→ {store.path}[/]")
+    if not result.ok:
         raise typer.Exit(1)
-    else:
-        store.end_run(run_id, total)
+    return result.run_id
 
-    console.print(f"[bold]{total}[/] records ({new} new) → {store.path} [dim](run {run_id})[/]")
-    if out:
-        rows = store.select(kind, run_id=run_id)
-        path = export.write(rows, out, Path(out).suffix.lstrip(".") or "csv")
-        console.print(f"exported → {path}")
-    return run_id
+
+# ----------------------------------------------------------------- setup
+@app.command()
+def init(
+    path: Path = typer.Option(recipes_mod.DEFAULT_PATH, "--path", "-p"),
+    force: bool = typer.Option(False, "--force", help="Overwrite an existing file."),
+):
+    """Write a starter recipes file (your saved searches)."""
+    written = recipes_mod.init(path, force)
+    console.print(f"wrote [bold]{written}[/] — edit it, then run [bold]scrape run[/]")
+
+
+@app.command()
+def run(
+    names: list[str] = typer.Argument(None, help="Recipe names; default is everything enabled."),
+    path: Path = typer.Option(recipes_mod.DEFAULT_PATH, "--path", "-p", help="Recipes file."),
+    do_export: bool = typer.Option(False, "--export", help="Write each recipe's rows to export_dir."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would run, scrape nothing."),
+    quiet: bool = typer.Option(False, "--quiet", "-Q", help="Summary only — good for cron."),
+):
+    """Run saved searches from recipes.yml."""
+    config = recipes_mod.load(path)
+    results = recipes_mod.run(
+        config, list(names or []), console=console, do_export=do_export,
+        dry_run=dry_run, verbose=not quiet,
+    )
+    if any(r is not None and not r.ok for _, r in results):
+        raise typer.Exit(1)
+
+
+@app.command()
+def doctor(db: Path = DB_OPT):
+    """Check that everything this needs is actually installed."""
+    ok = True
+    console.print(f"python      [green]✓[/] {__import__('sys').version.split()[0]}")
+
+    try:
+        from .browser import BROWSER_PATH, page as browser_page
+
+        with browser_page(headless=True) as pg:
+            pg.goto("about:blank")
+        console.print(f"browser     [green]✓[/] chromium{f' ({BROWSER_PATH})' if BROWSER_PATH else ''}")
+    except SystemExit:
+        ok = False
+        console.print("browser     [yellow]—[/] not installed; needed for maps, indeed, --render")
+        console.print("            [dim]pip install playwright && playwright install chromium[/]")
+    except Exception as exc:
+        ok = False
+        console.print(f"browser     [red]✗[/] {str(exc).splitlines()[0][:90]}")
+        console.print("            [dim]set SCRAPE_BROWSER_PATH to an existing Chrome binary[/]")
+
+    try:
+        import yaml  # noqa: F401
+
+        console.print("recipes     [green]✓[/] PyYAML available")
+    except ImportError:
+        console.print("recipes     [yellow]—[/] no PyYAML; recipes must be .json (pip install pyyaml)")
+
+    store = Store(db)
+    counts = " · ".join(f"{k}: {v}" for k, v in store.counts().items())
+    console.print(f"database    [green]✓[/] {store.path} [dim]({counts})[/]")
+    raise typer.Exit(0 if ok else 1)
 
 
 # ------------------------------------------------------------------ jobs

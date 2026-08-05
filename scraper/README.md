@@ -3,7 +3,14 @@
 A small personal scraper. Three targets — **job boards**, **Google Maps**, **websites** —
 one SQLite file, one CLI. No queues, no workers, no dashboard.
 
+```bash
+./setup.sh          # venv + deps + chromium + a starter recipes.yml
+scrape run          # run every saved search
 ```
+
+Or drive it one command at a time:
+
+```bash
 scrape jobs remoteok -q "python" -n 50
 scrape maps "dentists in Porto" -n 40 --details
 scrape contacts --from-places -o leads.csv
@@ -16,16 +23,71 @@ and every row carries `first_seen` / `last_seen`, so "what's new since Monday" i
 ## Install
 
 ```bash
-cd scraper
+cd scraper && ./setup.sh          # or: make setup
+source .venv/bin/activate
+scrape doctor                     # tells you what's missing, if anything
+```
+
+By hand, if you'd rather:
+
+```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
-
-# only needed for maps, `jobs indeed`, and --render:
-pip install playwright && playwright install chromium
+pip install playwright && playwright install chromium   # maps, indeed, --render
 ```
 
 Already have Chrome? Skip the download and point at it:
 `export SCRAPE_BROWSER_PATH=/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome`
+(`SKIP_BROWSER=1 ./setup.sh` skips the download entirely.)
+
+## Saved searches
+
+`scrape init` writes a `recipes.yml` — the handful of searches you actually run,
+so you don't retype flags. Every key mirrors a CLI flag.
+
+```yaml
+db: data/scrape.db
+export_dir: exports
+defaults:
+  delay: 1.0
+  limit: 50
+
+recipes:
+  - name: remote-python
+    kind: jobs
+    source: remoteok
+    query: python
+
+  - name: porto-dentists
+    kind: maps
+    query: dentists in Porto
+    limit: 40
+    details: true
+
+  - name: leads               # emails for every website the maps runs found
+    kind: contacts
+    from_places: true
+    max_pages: 6
+
+  - name: competitor-pricing
+    kind: site
+    urls: [https://example.com/pricing]
+    selectors:
+      title: h1
+      price: .price
+    enabled: false            # skipped by `scrape run`, still runnable by name
+```
+
+```bash
+scrape run                    # everything enabled, in order
+scrape run porto-dentists     # just one (runs even if enabled: false)
+scrape run --dry-run          # show the plan, scrape nothing
+scrape run --export           # also write exports/<name>-<date>.csv
+scrape run --quiet            # summary only, for cron
+```
+
+Recipes run independently: one broken source logs an error, the rest carry on, and
+the exit code is non-zero if anything failed — so cron can tell you about it.
 
 ## Job boards
 
@@ -116,7 +178,7 @@ Ctrl-C mid-run keeps whatever was already saved.
 ## Cron
 
 ```cron
-0 8 * * * cd ~/scraper && .venv/bin/scrape jobs remoteok -q python -n 100 --db ~/data/scrape.db
+0 8 * * * cd ~/scraper && .venv/bin/scrape run --quiet --export
 ```
 
 Because upserts are keyed, the daily run only ever adds genuinely new postings; find them
@@ -127,6 +189,8 @@ with `scrape export jobs --since $(date -I)`.
 ```
 scrape/
   cli.py          # commands
+  recipes.py      # recipes.yml -> saved searches
+  runner.py       # drain a source into the store, log the run
   db.py           # SQLite schema + upsert
   models.py       # Job / Place / Page
   http.py         # throttling, retries, robots
@@ -143,5 +207,5 @@ Adding a source is one class with `name`, `kind`, and a `fetch()` that yields re
 then a line in that module's `REGISTRY`.
 
 ```bash
-pytest        # 12 tests, all offline
+make test     # 19 tests, all offline
 ```

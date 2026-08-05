@@ -3,4 +3,5 @@ beautifulsoup4>=4.12
 lxml>=5.2
 typer>=0.12
 rich>=13.7
+pyyaml>=6.0
 playwright>=1.44   # only needed for `maps`, `jobs indeed`, and `--render`
