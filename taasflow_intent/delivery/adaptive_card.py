@@ -207,6 +207,29 @@ def build_card(
             }
         )
 
+    # -- how to reach them -------------------------------------------------
+    # On a LinkedIn-only channel the route in belongs on the card. A verified
+    # hiring problem you cannot open a conversation about is a research note.
+    reach_bits: list[str] = []
+    if dossier.buyer_connection_degree:
+        reach_bits.append(f"{dossier.buyer_connection_degree}° connection")
+    if dossier.buyer_mutual_connections:
+        reach_bits.append(f"{dossier.buyer_mutual_connections} mutual connections")
+    if dossier.buyer_last_active_days is not None:
+        reach_bits.append(f"last active {dossier.buyer_last_active_days} days ago")
+    if reach_bits or dossier.buyer_opening_move:
+        text = "**How to reach them**\n\n"
+        if reach_bits:
+            text += " · ".join(reach_bits) + "\n\n"
+        if dossier.buyer_opening_move:
+            text += f"Opening move: {dossier.buyer_opening_move}"
+        if dossier.buyer_recent_post_url:
+            summary = dossier.buyer_recent_post_summary or "recent post"
+            text += f" — [{summary[:80]}]({dossier.buyer_recent_post_url})"
+        body.append(
+            {"type": "TextBlock", "text": text, "wrap": True, "spacing": "Medium"}
+        )
+
     if dossier.recommended_action:
         body.append(
             {

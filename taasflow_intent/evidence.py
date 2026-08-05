@@ -48,6 +48,14 @@ class LeadDossier:
     buyer_title: str = ""
     buyer_employment_verified_at: str = ""
     secondary_buyers: list[dict[str, str]] = field(default_factory=list)
+    # -- how to reach them (LinkedIn is the channel) -----------------------
+    buyer_connection_degree: int | None = None
+    buyer_mutual_connections: int = 0
+    buyer_last_active_days: int | None = None
+    buyer_reachability: float = 0.0
+    buyer_opening_move: str = ""
+    buyer_recent_post_url: str = ""
+    buyer_recent_post_summary: str = ""
     # -- hiring facts -----------------------------------------------------
     active_role_count: int = 0
     relevant_role_count: int = 0
@@ -104,7 +112,9 @@ def missing_fields(dossier: LeadDossier) -> list[str]:
     return missing
 
 
-def build_dossier(scored: ScoredAccount, config: EngineConfig) -> LeadDossier:
+def build_dossier(
+    scored: ScoredAccount, config: EngineConfig, *, as_of: date | None = None
+) -> LeadDossier:
     account = scored.account
     profile = scored.hiring
     committee = scored.committee
@@ -161,6 +171,16 @@ def build_dossier(scored: ScoredAccount, config: EngineConfig) -> LeadDossier:
         dossier.buyer_employment_verified_at = (
             p.employment_verified_at.isoformat() if p.employment_verified_at else ""
         )
+        presence = p.linkedin
+        reference = as_of or p.employment_verified_at
+        dossier.buyer_connection_degree = presence.connection_degree
+        dossier.buyer_mutual_connections = presence.mutual_connections
+        dossier.buyer_opening_move = presence.best_opening_move
+        dossier.buyer_recent_post_url = presence.recent_post_url
+        dossier.buyer_recent_post_summary = presence.recent_post_summary
+        if reference is not None:
+            dossier.buyer_reachability = p.reachability(reference)
+            dossier.buyer_last_active_days = presence.days_since_activity(reference)
     dossier.secondary_buyers = [
         {
             "name": p.name,

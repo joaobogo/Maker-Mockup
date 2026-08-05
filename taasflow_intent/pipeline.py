@@ -26,6 +26,7 @@ from taasflow_intent.models import (
     ScoredAccount,
 )
 from taasflow_intent.signals import SIGNAL_REGISTRY, group_events, partition_signals
+from taasflow_intent.snapshots import SnapshotStore
 from taasflow_intent.store import HistoryStore, apply_suppression
 
 
@@ -68,20 +69,33 @@ class CycleResult:
 
 
 def evaluate_account(
-    account: Account, config: EngineConfig, *, as_of: date
+    account: Account,
+    config: EngineConfig,
+    *,
+    as_of: date,
+    snapshots: "SnapshotStore | None" = None,
 ) -> ScoredAccount:
-    """Score and adjudicate a single account."""
+    """Score and adjudicate a single account.
+
+    ``snapshots`` supplies the observed 30-day baseline and the coverage note.
+    Without it the baseline is reconstructed from postings still live today,
+    which undercounts a company that filled roles last month.
+    """
     policy = config.signal_policy
     segment = config.segment(account.segment)
 
     signal_set = partition_signals(account.signals, as_of)
     events = group_events(signal_set.live)
 
+    baseline = (
+        snapshots.baseline(account.domain, as_of=as_of) if snapshots else None
+    )
     profile = build_profile(
         account.openings,
         as_of=as_of,
         caps=config.capabilities,
         recruiters=account.company.internal_recruiters,
+        baseline_override=baseline,
     )
 
     committee = build_committee(
@@ -92,11 +106,21 @@ def evaluate_account(
 
     fit = scoring.score_fit(account, profile, committee, config)
     intent = scoring.score_intent(
-        account, profile, signal_set, events, config, as_of=as_of
+        account, profile, signal_set, events, config, as_of=as_of, committee=committee
     )
     confidence = scoring.score_confidence(
         account, profile, signal_set, events, committee, config, as_of=as_of
     )
+
+    coverage_notes: list[str] = []
+    if snapshots is not None:
+        note = snapshots.for_account(account.domain).coverage_note(as_of=as_of)
+        if note:
+            coverage_notes.append(note)
+    if profile.baseline_source == "inferred" and profile.change_pct is not None:
+        coverage_notes.append(
+            "hiring change is inferred from live postings, not observed history"
+        )
 
     contradictions = _contradictions(account, signal_set)
 
@@ -141,7 +165,7 @@ def evaluate_account(
         tier=scoring.tier_for(fit.total, intent.total, confidence.total),
         disqualifications=exclusions,
         contradictions=contradictions,
-        unverified=profile.notes() + signal_set.notes(),
+        unverified=profile.notes() + signal_set.notes() + coverage_notes,
         validation_notes=report.notes() + [f"threshold: {f}" for f in failures],
     )
     scored.recheck_on = validation.recheck_date(disposition, as_of, config)
@@ -150,7 +174,7 @@ def evaluate_account(
     # A lead that survives everything but cannot fill its dossier is not
     # deliverable — an incomplete record is exactly what section 7 forbids.
     if disposition is Disposition.DELIVER:
-        gaps = missing_fields(build_dossier(scored, config))
+        gaps = missing_fields(build_dossier(scored, config, as_of=as_of))
         if gaps:
             scored.disposition = Disposition.REVIEW
             scored.validation_notes.append(
@@ -256,6 +280,7 @@ def run_cycle(
     *,
     as_of: date,
     history: "HistoryStore | None" = None,
+    snapshots: "SnapshotStore | None" = None,
 ) -> CycleResult:
     """Evaluate a universe of accounts and return the cycle's output.
 
@@ -266,7 +291,7 @@ def run_cycle(
     )
 
     for account in accounts:
-        scored = evaluate_account(account, config, as_of=as_of)
+        scored = evaluate_account(account, config, as_of=as_of, snapshots=snapshots)
         if scored.disposition is Disposition.DELIVER:
             result.delivered.append(scored)
         elif scored.disposition is Disposition.REVIEW:
@@ -291,6 +316,8 @@ def run_cycle(
         result.delivered = result.delivered[:cap]
 
     for scored in result.delivered:
-        result.dossiers[scored.account.domain] = build_dossier(scored, config)
+        result.dossiers[scored.account.domain] = build_dossier(
+            scored, config, as_of=as_of
+        )
 
     return result

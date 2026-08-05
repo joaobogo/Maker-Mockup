@@ -124,20 +124,25 @@ before their account has qualified.
 | `validation.py` | Two-stage AI validation contract + eight adversarial checks |
 | `evidence.py` | The lead dossier and its completeness rules |
 | `pipeline.py` | Orchestration for one cycle |
+| `snapshots.py` | Job-posting history: what is confirmed active, and the real baseline |
+| `sources/apollo.py` | Apollo client, mappers, credit budget, the cheap gate |
+| `sources/linkedin.py` | Sales Navigator exports, activity log, post classification |
 | `delivery/` | Adaptive Card + Power Automate webhook |
 | `feedback.py` | Outcomes, quality metrics, weight recalibration |
 | `store.py` | Delivery history and suppression |
 
 ### Hiring facts are verified, not asserted
 
-* An opening counts as **active** only when its own application page still
-  works (`ApplyStatus.OK`). Unchecked postings are recorded, never counted.
+* An opening counts as **active** only when confirmed — by its own
+  application page, or by surviving consecutive provider pulls (see
+  [snapshots](#snapshots-replace-the-careers-page-check)). Unconfirmed
+  postings are recorded, never counted.
 * Duplicates are consolidated by requisition id, then by title + location. The
   earliest sighting wins, so ageing is not reset by a re-crawl.
 * Aggregator postings that the company's own site does not carry are dropped.
-* Acceleration is derived from `first_seen` / `last_seen`: *what was open 30
-  days ago* versus what is open now. With no baseline the change is `None`
-  rather than an invented percentage.
+* Acceleration compares *what was open 30 days ago* to what is open now,
+  preferring an observed baseline over a reconstructed one. With no usable
+  baseline the change is `None` rather than an invented percentage.
 
 ### One event scores once
 
@@ -261,44 +266,137 @@ one pass, and renormalises so the score still means "out of 100".
 
 ---
 
-## Where this sits in the stack
+## Running on Apollo + LinkedIn only
 
-The engine does not fetch anything itself — ingestion stays at the edge, which
-is what keeps the scoring testable and the orchestration layer replaceable.
+The stack is two tools, so each one does the job it is actually good at:
 
 | Layer | Tool | Feeds |
 | --- | --- | --- |
-| Company + buyer universe | Sales Navigator | `company`, `people` |
-| Enrichment, monitoring, orchestration | Clay | the whole account record, weekly |
-| Verified hiring activity | PredictLeads / Clay job data | `openings` (with `first_seen`, `last_seen`, `apply_status`) |
-| Identity verification | Apollo, ZoomInfo | `employment_verified_at`, `linkedin_url` |
-| Primary evidence | Company careers pages, news | `evidence[]` |
-| First-party intent | Website tracking | Tier 1 signals |
-| Suppression + history | CRM / `store.py` | `crm`, delivery history |
-| Reasoning | `validation.py` + an LLM | research and validation passes |
+| Company universe + job counts | Apollo company search | `company`, the cheap gate |
+| Verified hiring activity | Apollo job postings + snapshots | `openings` |
+| Identity verification | Apollo people | `employment_verified_at` |
+| Buying committee + reachability | Sales Navigator export | `people`, `linkedin` |
+| Buyer intent | LinkedIn activity log | Tier 4 signals |
+| Company events | LinkedIn company page | Tier 3 signals |
+| Suppression + history | `store.py` | delivery history |
 | Delivery | Power Automate + Teams | Adaptive Cards |
 
-Input shape is documented in `taasflow_intent/loader.py`; see
-`data/sample_accounts.json` for a worked example.
+```bash
+python3 -m taasflow_intent sync --segment series_a_c \
+    --leads exports/sales_nav_leads.csv \
+    --activity exports/linkedin_activity.json \
+    --max-credits 25 --out data/accounts.json
+
+python3 -m taasflow_intent --profile linkedin_first run \
+    --accounts data/accounts.json --deliver
+```
+
+### Credit economics decide the architecture
+
+Apollo prices the two endpoints very differently:
+
+* **company search** — 1 credit per request, up to 100 companies *with* their
+  active job counts, job titles, locations and headcount growth;
+* **job postings** — 1 credit per company, the only per-role view.
+
+Monitoring 1,000 accounts by pulling postings for each is 1,000 credits a week.
+So the sync is two-staged, and the first stage is free per-account:
+
+```
+stage 1   company search (1 credit / ~100 companies) → prequalify on job count
+stage 2   job postings   (1 credit / company)        → survivors only, busiest first
+```
+
+`CreditBudget` is a hard ceiling. When it runs out, the accounts it could not
+reach are listed as **not enriched** — never silently dropped, because a
+truncated sync and a quiet market look identical in a summary line.
+
+### Snapshots replace the careers-page check
+
+The original rule was "an opening is active only when its application page still
+works". With no crawler, that rule is re-expressed against what Apollo gives us
+— the set of roles live *now* — plus the history Apollo cannot provide.
+`snapshots.py` stores every pull and diffs them:
+
+* **active** — present in the latest pull *and* seen in at least two, so a feed
+  artefact cannot become evidence;
+* **closed** — present before, absent now. It stops counting immediately;
+* **reposted** — gone, then back. That is a signal, and it is now measured;
+* **a real baseline** — what was open 30 days ago, counted then. The fallback
+  reconstruction can only see roles still live today, so it undercounts a
+  company that *filled* six roles last month — precisely the company worth
+  calling.
+
+The first pull therefore confirms nothing. A brand-new account is *unverified*,
+not empty, and the card says so.
+
+### What LinkedIn is and is not allowed to prove
+
+Authority is per claim, not per source (`ClaimKind` in `models.py`). LinkedIn is
+the best source for what a person's title is and what they posted on Tuesday,
+and one of the worst for whether a requisition is open. A flat authority list
+either throws the LinkedIn signal away or lets it certify hiring it cannot see.
+
+| Claim | Authoritative sources |
+| --- | --- |
+| Hiring | Apollo jobs, careers page, structured provider, first-party, CRM |
+| Identity | Apollo, LinkedIn, Sales Navigator, company site, CRM |
+| Person activity | LinkedIn, Sales Navigator, first-party, CRM |
+| Company event | Company site, news, LinkedIn company page, CRM |
+
+So a Tier 2 hiring signal sourced only from LinkedIn is discarded, while a Tier
+4 post is fully scored. Post classification is keyword-based and always carries
+the quote and link it fired on; anything ambiguous is recorded as unclassified
+rather than guessed at.
+
+### The `linkedin_first` profile
+
+`--profile linkedin_first` reweights intent for a stack with no website pixel
+and LinkedIn as the channel:
+
+| Factor | Default | LinkedIn-first |
+| --- | --- | --- |
+| First-party activity | 25 | 10 |
+| Verified openings | 20 | 20 |
+| Hiring acceleration | 15 | 12 |
+| Aged / repeated roles | 15 | 12 |
+| Capacity gap | 10 | 8 |
+| Company trigger | 10 | 10 |
+| Buyer activity | 5 | **18** |
+| Buyer reachability | — | **10** |
+
+Reachability is new and it earns its place: on a LinkedIn-only channel, a
+verified hiring problem you cannot open a conversation about is a research note,
+not a lead. It scores connection degree, mutual connections, recency of activity
+and whether there is a post worth replying to — and the card tells you the
+opening move.
+
+Hiring evidence still outweighs person signals 44 to 28. A loud buyer at a
+company with no verified roles does not qualify, and there is a test that says
+so.
 
 ---
 
 ## Pilot plan
 
-1. **Weeks 1–2.** Load 500–1,000 target accounts across the five segments.
-   Monitor weekly. Keep `manual_review_all: true` and review every delivered
-   lead by hand.
-2. **Weeks 3–6.** Keep reviewing. Record every outcome, including the negative
-   ones — `wrong_buyer` and `false_hiring_signal` are the most informative
-   things leadership can click.
-3. **After ~100 reviewed recommendations.** Run `recalibrate`, inspect the
-   proposed weights, and write them to the config deliberately. Check
-   `metrics --by-segment` against the goal table before widening automation.
-4. **Then.** Relax `manual_review_all` only for segments whose evidence
-   accuracy has actually held above 95%.
+Sized to the credit budget rather than to an ambition:
 
-Expect 10–30 accounts delivered from 500–1,000 monitored. If the number is
-much higher, the thresholds are too loose.
+1. **Week 1.** Pick one segment. Sweep 1–2 search pages (1–2 credits) to build a
+   candidate list, and set `--max-credits` to what you can afford weekly. At 25
+   credits you enrich ~23 accounts per cycle — choose the gate (`--min-jobs`)
+   so those are the right 23.
+2. **Weeks 1–2.** Two pulls before anything is confirmed. Expect the first cycle
+   to deliver nothing; that is the snapshot rule working, not a failure.
+3. **Weeks 3–6.** Keep `manual_review_all: true`. Record every outcome,
+   including the negative ones — `wrong_buyer` and `false_hiring_signal` are the
+   most informative things leadership can click.
+4. **After ~100 reviewed recommendations.** Run `recalibrate`, inspect the
+   proposed weights, write them deliberately. Check `metrics --by-segment`
+   against the goal table before widening automation.
+
+If the credit budget is the binding constraint — and at 11 remaining credits it
+is — the highest-leverage upgrade is Apollo credits, not more signals. Every
+other part of the engine is already cheap.
 
 ---
 
@@ -308,7 +406,7 @@ Standard library only — Python 3.11+, no dependencies.
 
 ```bash
 python3 scripts/generate_sample_accounts.py     # regenerate the fixture
-python3 -m unittest discover -s tests -t .      # 129 tests
+python3 -m unittest discover -s tests -t .      # 182 tests
 python3 -m taasflow_intent --as-of 2026-08-05 card \
     --accounts data/sample_accounts.json --domain acme.io   # inspect a card
 ```

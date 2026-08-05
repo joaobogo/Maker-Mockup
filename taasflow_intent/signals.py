@@ -16,7 +16,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from taasflow_intent.models import Evidence, Signal, Tier
+from taasflow_intent.models import ClaimKind, Evidence, Signal, Tier
+
+
+#: What each tier is fundamentally claiming, used to pick the authority rule.
+_TIER_CLAIM: dict[Tier, ClaimKind] = {
+    Tier.DIRECT_INTENT: ClaimKind.FIRST_PARTY,
+    Tier.HIRING_PRESSURE: ClaimKind.HIRING,
+    Tier.BUSINESS_TRIGGER: ClaimKind.COMPANY_EVENT,
+    Tier.PERSON: ClaimKind.PERSON_ACTIVITY,
+    Tier.TECH_OPERATING: ClaimKind.HIRING,
+}
 
 
 @dataclass(frozen=True)
@@ -30,8 +40,16 @@ class SignalDefinition:
     strength: float = 0.5
     #: Days after which the signal no longer counts.  Every signal expires.
     ttl_days: int = 180
-    #: When True the signal is ignored unless backed by an authoritative source.
+    #: When True the signal is ignored unless backed by a source authoritative
+    #: *for its claim* — LinkedIn qualifies for what a buyer said, not for
+    #: whether a role is open.
     requires_authoritative: bool = False
+    #: Defaults to the tier's claim when not given.
+    claim: ClaimKind | None = None
+
+    @property
+    def claim_kind(self) -> ClaimKind:
+        return self.claim or _TIER_CLAIM[self.tier]
 
 
 def _defs(*definitions: SignalDefinition) -> dict[str, SignalDefinition]:
@@ -102,16 +120,30 @@ _TIER3 = _defs(
 # These strengthen an already-qualified account; they rarely qualify one.
 
 _TIER4 = _defs(
-    SignalDefinition("buyer_posted_hiring_pain", Tier.PERSON, "Buyer posted about hiring difficulty", "buyer_activity", 1.0, 45),
-    SignalDefinition("buyer_shared_urgent_roles", Tier.PERSON, "Buyer shared urgent vacancies", "buyer_activity", 0.9, 45),
-    SignalDefinition("buyer_discussed_recruiting_cost", Tier.PERSON, "Buyer discussed recruiting cost, speed or quality", "buyer_activity", 0.85, 60),
-    SignalDefinition("buyer_engaged_recruiting_content", Tier.PERSON, "Buyer engaged with recruiting/RPO content", "buyer_activity", 0.6, 60),
-    SignalDefinition("buyer_engaged_competitor", Tier.PERSON, "Buyer engaged with TaaSFlow or a competitor", "buyer_activity", 0.8, 60),
-    SignalDefinition("buyer_new_in_role", Tier.PERSON, "Recently became Head of Talent / CHRO / COO", "buyer_activity", 0.85, 120),
-    SignalDefinition("buyer_building_recruiting_function", Tier.PERSON, "Buyer is building a recruiting function", "buyer_activity", 0.9, 90),
-    SignalDefinition("buyer_growth_objective", Tier.PERSON, "Buyer announced a growth or workforce objective", "buyer_activity", 0.7, 90),
+    SignalDefinition("buyer_posted_hiring_pain", Tier.PERSON, "Buyer posted about hiring difficulty", "buyer_activity", 1.0, 45, True),
+    SignalDefinition("buyer_shared_urgent_roles", Tier.PERSON, "Buyer shared urgent vacancies", "buyer_activity", 0.9, 45, True),
+    SignalDefinition("buyer_discussed_recruiting_cost", Tier.PERSON, "Buyer discussed recruiting cost, speed or quality", "buyer_activity", 0.85, 60, True),
+    SignalDefinition("buyer_engaged_recruiting_content", Tier.PERSON, "Buyer engaged with recruiting/RPO content", "buyer_activity", 0.6, 60, True),
+    SignalDefinition("buyer_engaged_competitor", Tier.PERSON, "Buyer engaged with TaaSFlow or a competitor", "buyer_activity", 0.8, 60, True),
+    SignalDefinition("buyer_new_in_role", Tier.PERSON, "Recently became Head of Talent / CHRO / COO", "buyer_activity", 0.85, 120, True),
+    SignalDefinition("buyer_building_recruiting_function", Tier.PERSON, "Buyer is building a recruiting function", "buyer_activity", 0.9, 90, True),
+    SignalDefinition("buyer_growth_objective", Tier.PERSON, "Buyer announced a growth or workforce objective", "buyer_activity", 0.7, 90, True),
+    SignalDefinition("buyer_commented_on_hiring_content", Tier.PERSON, "Buyer commented on recruiting content", "buyer_activity", 0.5, 45, True),
+    SignalDefinition("buyer_viewed_our_profile", Tier.PERSON, "Buyer viewed a TaaSFlow profile", "buyer_activity", 0.75, 30, True),
     SignalDefinition("mutual_connections", Tier.PERSON, "Mutual connections with TaaSFlow leadership", None, 0.4, 365),
     SignalDefinition("buyer_active_on_linkedin", Tier.PERSON, "Active enough to be reachable", None, 0.3, 60),
+)
+
+# -- LinkedIn company-page signals -----------------------------------------
+# A company's own LinkedIn page is the company speaking, so it is authoritative
+# for company events.  It is never authoritative for whether a role is open —
+# `linkedin_job_posts_visible` feeds no factor and can only corroborate.
+
+_LINKEDIN_COMPANY = _defs(
+    SignalDefinition("company_page_hiring_post", Tier.BUSINESS_TRIGGER, "Company page posted about hiring", "company_trigger", 0.75, 60, True),
+    SignalDefinition("company_page_expansion_post", Tier.BUSINESS_TRIGGER, "Company page announced expansion", "company_trigger", 0.8, 90, True),
+    SignalDefinition("linkedin_job_posts_visible", Tier.HIRING_PRESSURE, "Roles visible on the LinkedIn jobs tab", None, 0.4, 30),
+    SignalDefinition("linkedin_headcount_growth", Tier.BUSINESS_TRIGGER, "LinkedIn headcount growth", "company_trigger", 0.7, 120, True),
 )
 
 # -- Tier 5: technology and operating signals ------------------------------
@@ -135,6 +167,7 @@ SIGNAL_REGISTRY: dict[str, SignalDefinition] = {
     **_TIER3,
     **_TIER4,
     **_TIER5,
+    **_LINKEDIN_COMPANY,
 }
 
 
@@ -192,7 +225,7 @@ def partition_signals(signals: list[Signal], as_of: date) -> SignalSet:
             out.expired.append(s)
             continue
         if d.requires_authoritative and not any(
-            e.is_authoritative for e in s.citable_evidence
+            e.is_authoritative_for(d.claim_kind) for e in s.citable_evidence
         ):
             out.unsupported.append(s)
             continue

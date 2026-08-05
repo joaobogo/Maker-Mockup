@@ -1,5 +1,6 @@
 import unittest
 
+from taasflow_intent import scoring
 from taasflow_intent.committee import build_committee
 from taasflow_intent.config import (
     CONFIDENCE_WEIGHTS,
@@ -174,6 +175,125 @@ class FirstPartyDominanceTests(unittest.TestCase):
         )
         _, intent, _ = score(net_new)
         self.assertGreaterEqual(intent.total, CONFIG.thresholds.intent)
+
+
+class LinkedInProfileTests(unittest.TestCase):
+    """The LinkedIn-first profile changes the weights, not the guardrails."""
+
+    def setUp(self):
+        self.config = EngineConfig.for_profile("linkedin_first")
+
+    def _score(self, acct):
+        signal_set = partition_signals(acct.signals, AS_OF)
+        events = group_events(signal_set.live)
+        profile = build_profile(
+            acct.openings,
+            as_of=AS_OF,
+            caps=self.config.capabilities,
+            recruiters=acct.company.internal_recruiters,
+        )
+        committee = build_committee(
+            acct.people,
+            segment=self.config.segment(acct.segment),
+            as_of=AS_OF,
+            policy=self.config.signal_policy,
+        )
+        return scoring.score_intent(
+            acct,
+            profile,
+            signal_set,
+            events,
+            self.config,
+            as_of=AS_OF,
+            committee=committee,
+        )
+
+    def test_the_profile_still_totals_one_hundred(self):
+        self.assertEqual(sum(self.config.intent_weights.values()), 100)
+
+    def test_reachability_is_scored_only_by_this_profile(self):
+        acct = account(openings=[job(req=f"r{i}", age=40) for i in range(6)])
+        keys = {f.key for f in self._score(acct).factors}
+        self.assertIn("buyer_reachability", keys)
+
+        default = EngineConfig()
+        signal_set = partition_signals(acct.signals, AS_OF)
+        card = scoring.score_intent(
+            acct,
+            build_profile(acct.openings, as_of=AS_OF, caps=default.capabilities),
+            signal_set,
+            group_events(signal_set.live),
+            default,
+            as_of=AS_OF,
+        )
+        self.assertNotIn("buyer_reachability", {f.key for f in card.factors})
+
+    def test_a_warm_active_buyer_outscores_an_unreachable_one(self):
+        from taasflow_intent.models import LinkedInPresence
+
+        openings = [job(req=f"r{i}", age=40) for i in range(6)]
+        warm = account(
+            openings=openings,
+            people=[
+                person(
+                    "Ana Costa",
+                    "Chief People Officer",
+                    linkedin=LinkedInPresence(
+                        connection_degree=2, mutual_connections=8, last_activity_at=ago(3)
+                    ),
+                )
+            ],
+        )
+        cold = account(
+            openings=openings,
+            people=[
+                person(
+                    "Ana Costa",
+                    "Chief People Officer",
+                    linkedin=LinkedInPresence(connection_degree=3, last_activity_at=ago(300)),
+                )
+            ],
+        )
+        self.assertGreater(self._score(warm).total, self._score(cold).total)
+
+    def test_buyer_posts_matter_more_than_under_the_default_profile(self):
+        acct = account(
+            openings=[job(req=f"r{i}", age=40) for i in range(6)],
+            signals=[
+                signal("buyer_posted_hiring_pain", age=3, source=SourceKind.LINKEDIN)
+            ],
+        )
+        linkedin_points = next(
+            f for f in self._score(acct).factors if f.key == "buyer_activity"
+        ).points
+        self.assertGreater(linkedin_points, CONFIG.intent_weights["buyer_activity"])
+
+    def test_linkedin_activity_alone_still_cannot_qualify_an_account(self):
+        # Loud buyer, no verified hiring: the guardrail must hold.
+        loud = account(
+            openings=[],
+            signals=[
+                signal(key, age=2, source=SourceKind.LINKEDIN)
+                for key in (
+                    "buyer_posted_hiring_pain",
+                    "buyer_shared_urgent_roles",
+                    "buyer_discussed_recruiting_cost",
+                    "buyer_building_recruiting_function",
+                )
+            ],
+        )
+        self.assertLess(self._score(loud).total, self.config.thresholds.intent)
+
+    def test_a_linkedin_post_cannot_certify_that_a_role_is_open(self):
+        # LinkedIn is not authoritative for a hiring claim, so a Tier 2 signal
+        # sourced only from LinkedIn is discarded rather than scored.
+        acct = account(
+            openings=[job(req=f"r{i}", age=40) for i in range(6)],
+            signals=[signal("verified_openings", age=2, source=SourceKind.LINKEDIN)],
+        )
+        signal_set = partition_signals(acct.signals, AS_OF)
+        self.assertEqual(signal_set.live, [])
+        self.assertEqual(len(signal_set.unsupported), 1)
 
 
 class TieringTests(unittest.TestCase):

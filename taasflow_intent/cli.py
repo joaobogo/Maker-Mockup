@@ -15,7 +15,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from taasflow_intent.config import EngineConfig
+from taasflow_intent.config import SCORING_PROFILES, EngineConfig
 from taasflow_intent.delivery import TeamsDelivery, build_card
 from taasflow_intent.feedback import (
     FeedbackEvent,
@@ -27,15 +27,22 @@ from taasflow_intent.feedback import (
 )
 from taasflow_intent.loader import load_accounts
 from taasflow_intent.pipeline import run_cycle
+from taasflow_intent.snapshots import SnapshotStore
 from taasflow_intent.store import HistoryStore
 
 
 DEFAULT_FEEDBACK_PATH = Path("data/feedback.jsonl")
 DEFAULT_HISTORY_PATH = Path("data/history.json")
+DEFAULT_SNAPSHOT_PATH = Path("data/job_snapshots.json")
 
 
 def _config(args: argparse.Namespace) -> EngineConfig:
-    return EngineConfig.load(args.config) if args.config else EngineConfig()
+    config = EngineConfig.load(args.config) if args.config else EngineConfig()
+    profile = getattr(args, "profile", None)
+    if profile:
+        config.profile = profile
+        config.intent_weights = dict(SCORING_PROFILES[profile])
+    return config
 
 
 def _as_of(args: argparse.Namespace) -> date:
@@ -52,7 +59,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     as_of = _as_of(args)
     accounts = load_accounts(args.accounts)
     history = HistoryStore.load(args.history) if args.history else None
-    result = run_cycle(accounts, config, as_of=as_of, history=history)
+    snapshots = (
+        SnapshotStore.load(args.snapshots) if getattr(args, "snapshots", None) else None
+    )
+    result = run_cycle(
+        accounts, config, as_of=as_of, history=history, snapshots=snapshots
+    )
 
     print(f"TaaSFlow Buyer Intent Queue — {as_of.isoformat()}")
     print(result.summary())
@@ -199,17 +211,233 @@ def cmd_recalibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sync(args: argparse.Namespace) -> int:
+    """Pull Apollo + LinkedIn into an accounts file, under a credit ceiling."""
+    import os
+
+    from taasflow_intent.snapshots import SnapshotStore
+    from taasflow_intent.sources import ApolloClient, CreditBudget, sync_universe
+    from taasflow_intent.sources.linkedin import (
+        ingest_activity,
+        parse_activity_file,
+        parse_lead_list,
+    )
+
+    config = _config(args)
+    as_of = _as_of(args)
+
+    linkedin_people = []
+    if args.leads:
+        linkedin_people = parse_lead_list(
+            Path(args.leads).read_text(), observed_on=as_of
+        )
+    activity = None
+    if args.activity:
+        activity = ingest_activity(parse_activity_file(args.activity))
+
+    budget = CreditBudget(limit=args.max_credits or config.sync.max_credits_per_cycle)
+    api_key = args.api_key or os.environ.get("APOLLO_API_KEY", "")
+    if not api_key and not args.dry_run:
+        print(
+            "No Apollo API key (--api-key or APOLLO_API_KEY). Re-run with "
+            "--dry-run to build accounts from the LinkedIn side only.",
+            file=sys.stderr,
+        )
+        return 2
+
+    snapshots = SnapshotStore.load(args.snapshots)
+    client = ApolloClient(api_key=api_key, budget=budget)
+
+    filters: dict[str, object] = {
+        "organization_num_jobs_range": {"min": args.min_jobs or config.sync.min_jobs_gate},
+    }
+    if args.locations:
+        filters["organization_locations"] = args.locations.split(",")
+    if args.employee_range:
+        filters["organization_num_employees_ranges"] = [args.employee_range]
+
+    if args.dry_run:
+        print("Dry run — no Apollo calls made.")
+        print(f"Would search with: {json.dumps(filters)}")
+        print(
+            f"Credit ceiling: {budget.limit} "
+            f"(1 per search page of ~100 companies, 1 per enriched company)"
+        )
+        print(f"LinkedIn leads parsed: {len(linkedin_people)}")
+        if activity:
+            print(
+                f"LinkedIn activity: {len(activity.signals)} signals, "
+                f"{len(activity.unclassified)} unclassified, "
+                f"{len(activity.dropped)} dropped"
+            )
+        return 0
+
+    result = sync_universe(
+        client,
+        config=config,
+        as_of=as_of,
+        segment=args.segment,
+        search_filters=filters,
+        snapshots=snapshots,
+        linkedin_people=linkedin_people,
+        activity=activity,
+        max_pages=args.pages or config.sync.search_pages,
+    )
+    snapshots.save()
+
+    print(result.summary())
+    for note in result.notes:
+        print(f"  {note}")
+    for domain, reason in result.not_enriched[:20]:
+        print(f"  [not enriched] {domain}: {reason}")
+
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(
+            json.dumps(
+                {
+                    "as_of": as_of.isoformat(),
+                    "accounts": [_account_to_dict(a) for a in result.accounts],
+                },
+                indent=2,
+            )
+        )
+        print(f"\nWrote {len(result.accounts)} accounts to {args.out}")
+    return 0
+
+
+def _account_to_dict(account) -> dict:
+    """Serialise a synced account back into the loader's input shape."""
+
+    def evidence(items):
+        return [
+            {
+                "source": e.source.value,
+                "url": e.url,
+                "observed_at": e.observed_at.isoformat(),
+                "snippet": e.snippet,
+                "claim": e.claim.value,
+                **({"event_key": e.event_key} if e.event_key else {}),
+                **({"contradicts": True} if e.contradicts else {}),
+            }
+            for e in items
+        ]
+
+    company = account.company
+    return {
+        "segment": account.segment,
+        "company": {
+            "domain": company.domain,
+            "name": company.name,
+            "employee_count": company.employee_count,
+            "stage": company.stage,
+            "industry": company.industry,
+            "countries": list(company.countries),
+            "internal_recruiters": company.internal_recruiters,
+            "ats": company.ats,
+            "domain_match_confidence": company.domain_match_confidence,
+            "evidence": evidence(company.evidence),
+        },
+        "openings": [
+            {
+                "title": j.title,
+                "source": j.source.value,
+                "url": j.url,
+                "first_seen": j.first_seen.isoformat(),
+                "last_seen": j.last_seen.isoformat(),
+                "location": j.location,
+                "country": j.country,
+                "department": j.department,
+                "requisition_id": j.requisition_id,
+                "apply_status": j.apply_status.value,
+                "repost_count": j.repost_count,
+                "skill_family": j.skill_family,
+            }
+            for j in account.openings
+        ],
+        "signals": [
+            {
+                "key": s.key,
+                "observed_at": s.observed_at.isoformat(),
+                "note": s.note,
+                **({"event_key": s.event_key} if s.event_key else {}),
+                **(
+                    {"person_linkedin_url": s.person_linkedin_url}
+                    if s.person_linkedin_url
+                    else {}
+                ),
+                "evidence": evidence(s.evidence),
+            }
+            for s in account.signals
+        ],
+        "people": [
+            {
+                "name": p.name,
+                "linkedin_url": p.linkedin_url,
+                "title": p.title,
+                "company_domain": p.company_domain,
+                "employment_verified_at": (
+                    p.employment_verified_at.isoformat()
+                    if p.employment_verified_at
+                    else None
+                ),
+                "apollo_id": p.apollo_id,
+                "activity_score": p.activity_score,
+                "linkedin": {
+                    "connection_degree": p.linkedin.connection_degree,
+                    "mutual_connections": p.linkedin.mutual_connections,
+                    "open_profile": p.linkedin.open_profile,
+                    "last_activity_at": (
+                        p.linkedin.last_activity_at.isoformat()
+                        if p.linkedin.last_activity_at
+                        else None
+                    ),
+                    "posts_last_90d": p.linkedin.posts_last_90d,
+                    "headline": p.linkedin.headline,
+                    "recent_post_url": p.linkedin.recent_post_url,
+                    "recent_post_summary": p.linkedin.recent_post_summary,
+                },
+                "evidence": evidence(p.evidence),
+            }
+            for p in account.people
+        ],
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="taasflow_intent", description="TaaSFlow Buyer Intent Queue"
     )
     parser.add_argument("--config", help="path to an engine config JSON file")
     parser.add_argument("--as-of", help="evaluate as of this ISO date (default: today)")
+    parser.add_argument(
+        "--profile",
+        choices=sorted(SCORING_PROFILES),
+        help="intent-weight profile (default: whatever the config says)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    sync = sub.add_parser("sync", help="pull Apollo + LinkedIn into an accounts file")
+    sync.add_argument("--segment", default="series_a_c")
+    sync.add_argument("--leads", help="Sales Navigator lead-list CSV export")
+    sync.add_argument("--activity", help="LinkedIn activity log (CSV or JSON)")
+    sync.add_argument("--snapshots", default=str(DEFAULT_SNAPSHOT_PATH))
+    sync.add_argument("--out", help="write the account universe here")
+    sync.add_argument("--api-key", help="Apollo API key (or set APOLLO_API_KEY)")
+    sync.add_argument("--max-credits", type=int, help="hard ceiling on Apollo credits")
+    sync.add_argument("--min-jobs", type=int, help="active postings needed to enrich")
+    sync.add_argument("--pages", type=int, help="company-search pages to sweep")
+    sync.add_argument("--locations", help="comma-separated Apollo HQ locations")
+    sync.add_argument("--employee-range", help="e.g. '51,200'")
+    sync.add_argument(
+        "--dry-run", action="store_true", help="plan the sync, spend nothing"
+    )
+    sync.set_defaults(func=cmd_sync)
 
     run = sub.add_parser("run", help="evaluate accounts and optionally deliver")
     run.add_argument("--accounts", required=True, help="accounts JSON file")
     run.add_argument("--history", default=str(DEFAULT_HISTORY_PATH))
+    run.add_argument("--snapshots", default=str(DEFAULT_SNAPSHOT_PATH))
     run.add_argument("--out", help="write dossiers to this JSON file")
     run.add_argument("--webhook", help="Power Automate / Teams webhook URL")
     run.add_argument("--deliver", action="store_true", help="post to Teams")

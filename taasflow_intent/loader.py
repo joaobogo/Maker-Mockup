@@ -27,10 +27,12 @@ from taasflow_intent.models import (
     Account,
     ApplyStatus,
     BuyerRole,
+    ClaimKind,
     Company,
     CrmState,
     Evidence,
     JobOpening,
+    LinkedInPresence,
     Person,
     Signal,
     SourceKind,
@@ -64,6 +66,7 @@ def parse_evidence(raw: dict[str, Any]) -> Evidence:
         url=raw.get("url", ""),
         observed_at=_date(raw.get("observed_at"), "evidence.observed_at"),
         snippet=raw.get("snippet", ""),
+        claim=ClaimKind(raw.get("claim", "hiring")),
         event_key=raw.get("event_key"),
         contradicts=bool(raw.get("contradicts", False)),
     )
@@ -115,6 +118,24 @@ def parse_signal(raw: dict[str, Any]) -> Signal:
     )
 
 
+def parse_linkedin(raw: dict[str, Any] | None) -> LinkedInPresence:
+    raw = raw or {}
+    return LinkedInPresence(
+        connection_degree=raw.get("connection_degree"),
+        mutual_connections=int(raw.get("mutual_connections", 0)),
+        follower_count=raw.get("follower_count"),
+        open_profile=bool(raw.get("open_profile", False)),
+        inmail_available=bool(raw.get("inmail_available", False)),
+        last_activity_at=_optional_date(
+            raw.get("last_activity_at"), "linkedin.last_activity_at"
+        ),
+        posts_last_90d=int(raw.get("posts_last_90d", 0)),
+        headline=raw.get("headline", ""),
+        recent_post_url=raw.get("recent_post_url", ""),
+        recent_post_summary=raw.get("recent_post_summary", ""),
+    )
+
+
 def parse_person(raw: dict[str, Any]) -> Person:
     role = raw.get("role")
     return Person(
@@ -130,6 +151,8 @@ def parse_person(raw: dict[str, Any]) -> Person:
         no_purchasing_influence=bool(raw.get("no_purchasing_influence", False)),
         started_role_at=_optional_date(raw.get("started_role_at"), "person.started_role_at"),
         activity_score=float(raw.get("activity_score", 0.0)),
+        linkedin=parse_linkedin(raw.get("linkedin")),
+        apollo_id=raw.get("apollo_id", ""),
         evidence=_evidence_list(raw.get("evidence")),
     )
 

@@ -52,6 +52,9 @@ class HiringProfile:
     scarce_skill_clusters: tuple[str, ...] = ()
     added_last_30d: int = 0
     baseline_30d_ago: int = 0
+    #: "observed" when the baseline came from our own snapshot history,
+    #: "inferred" when it was reconstructed from postings still live today.
+    baseline_source: str = "inferred"
     #: Positive means growth.  ``None`` when there is no usable baseline.
     change_pct: float | None = None
     first_seen: date | None = None
@@ -147,8 +150,15 @@ def build_profile(
     as_of: date,
     caps: CapabilityConfig,
     recruiters: int | None = None,
+    baseline_override: int | None = None,
 ) -> HiringProfile:
-    """Produce verified hiring facts from raw postings."""
+    """Produce verified hiring facts from raw postings.
+
+    ``baseline_override`` is the count of roles we *observed* open 30 days ago
+    (see :mod:`taasflow_intent.snapshots`).  It is strictly better than the
+    inferred baseline below, which can only see postings that are still live
+    today and therefore undercounts a company that filled roles last month.
+    """
     profile = HiringProfile(recruiters=recruiters)
 
     deduped, profile.duplicates_merged = deduplicate(openings)
@@ -205,8 +215,13 @@ def build_profile(
 
     cutoff = as_of - timedelta(days=ACCELERATION_WINDOW)
     profile.added_last_30d = sum(1 for j in relevant if j.first_seen > cutoff)
-    # The baseline is what was open a month ago, using the same relevance rules.
-    profile.baseline_30d_ago = sum(1 for j in relevant if j.was_open_on(cutoff))
+    if baseline_override is not None:
+        profile.baseline_30d_ago = baseline_override
+        profile.baseline_source = "observed"
+    else:
+        # Fallback: what is still open today that was already open a month ago.
+        profile.baseline_30d_ago = sum(1 for j in relevant if j.was_open_on(cutoff))
+        profile.baseline_source = "inferred"
     if profile.baseline_30d_ago:
         profile.change_pct = (
             (profile.relevant_count - profile.baseline_30d_ago)

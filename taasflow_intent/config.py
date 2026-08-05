@@ -51,10 +51,39 @@ CONFIDENCE_WEIGHTS: dict[str, float] = {
     "no_contradiction": 10,
 }
 
+#: Intent weights for a stack where LinkedIn *is* the channel and Apollo is the
+#: only hiring source.  Two shifts, both forced by what the stack can see:
+#:
+#: * first-party drops to 10 — without a website pixel there is little to
+#:   observe, and a 25-point factor nobody can earn distorts every score;
+#: * the buyer's own LinkedIn behaviour rises to 18, and reachability enters at
+#:   10, because an unreachable buyer is not a lead on a LinkedIn-only channel.
+#:
+#: Hiring evidence still outweighs person signals 44 to 28. A LinkedIn post
+#: about hiring pain strengthens an account that already has verified roles; it
+#: still cannot qualify one on its own.
+INTENT_WEIGHTS_LINKEDIN_FIRST: dict[str, float] = {
+    "first_party": 10,
+    "verified_openings": 20,
+    "hiring_acceleration": 12,
+    "aged_roles": 12,
+    "capacity_gap": 8,
+    "company_trigger": 10,
+    "buyer_activity": 18,
+    "buyer_reachability": 10,
+}
+
+#: Named intent-weight profiles, selectable per deployment.
+SCORING_PROFILES: dict[str, dict[str, float]] = {
+    "default": INTENT_WEIGHTS,
+    "linkedin_first": INTENT_WEIGHTS_LINKEDIN_FIRST,
+}
+
 for _name, _weights in (
     ("FIT_WEIGHTS", FIT_WEIGHTS),
     ("INTENT_WEIGHTS", INTENT_WEIGHTS),
     ("CONFIDENCE_WEIGHTS", CONFIDENCE_WEIGHTS),
+    ("INTENT_WEIGHTS_LINKEDIN_FIRST", INTENT_WEIGHTS_LINKEDIN_FIRST),
 ):
     if round(sum(_weights.values()), 6) != 100:
         raise ValueError(f"{_name} must sum to 100, got {sum(_weights.values())}")
@@ -288,7 +317,29 @@ class SignalPolicy:
 
 
 @dataclass
+class SyncConfig:
+    """Apollo sync policy.
+
+    ``max_credits_per_cycle`` is a spending ceiling, not a target.  Apollo
+    charges 1 credit per company for job postings, so an ungated weekly sweep
+    of 1,000 accounts costs 1,000 credits — the gate below is what makes
+    monitoring affordable.
+    """
+
+    max_credits_per_cycle: int = 25
+    #: Active postings a company needs before it earns a per-company credit.
+    #: Read from the free company-search response, so gating costs nothing.
+    min_jobs_gate: int = 5
+    #: Company-search pages to sweep (100 companies per page, 1 credit each).
+    search_pages: int = 1
+    #: Pulls required before a posting counts as confirmed active.
+    confirming_pulls: int = 2
+
+
+@dataclass
 class EngineConfig:
+    #: Named intent-weight profile; see :data:`SCORING_PROFILES`.
+    profile: str = "default"
     segments: dict[str, SegmentConfig] = field(
         default_factory=lambda: dict(DEFAULT_SEGMENTS)
     )
@@ -303,6 +354,18 @@ class EngineConfig:
     delivery: DeliveryConfig = field(default_factory=DeliveryConfig)
     capabilities: CapabilityConfig = field(default_factory=CapabilityConfig)
     signal_policy: SignalPolicy = field(default_factory=SignalPolicy)
+    sync: SyncConfig = field(default_factory=SyncConfig)
+
+    @classmethod
+    def for_profile(cls, profile: str) -> "EngineConfig":
+        """Build a config using one of the named intent-weight profiles."""
+        if profile not in SCORING_PROFILES:
+            raise KeyError(
+                f"unknown profile {profile!r}; known: {sorted(SCORING_PROFILES)}"
+            )
+        config = cls(profile=profile)
+        config.intent_weights = dict(SCORING_PROFILES[profile])
+        return config
 
     def segment(self, key: str) -> SegmentConfig:
         try:
@@ -341,6 +404,12 @@ class EngineConfig:
             cfg.capabilities = CapabilityConfig(**caps)
         if "signal_policy" in data:
             cfg.signal_policy = SignalPolicy(**data["signal_policy"])
+        if "sync" in data:
+            cfg.sync = SyncConfig(**data["sync"])
+        if data.get("profile") and data["profile"] != "default":
+            cfg.profile = data["profile"]
+            if "intent_weights" not in data:
+                cfg.intent_weights = dict(SCORING_PROFILES[cfg.profile])
         for key, raw in (data.get("segments") or {}).items():
             raw = dict(raw)
             raw["buyer_priority"] = tuple(

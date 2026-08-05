@@ -282,6 +282,7 @@ def score_intent(
     config: EngineConfig,
     *,
     as_of: date,
+    committee: BuyingCommittee | None = None,
 ) -> ScoreCard:
     segment = config.segment(account.segment)
     w = config.intent_weights
@@ -300,7 +301,7 @@ def score_intent(
         # having visited the site.  When first-party activity *is* present it
         # still dominates: it is the single largest factor available.
         fp_detail = "no first-party activity (net-new account)"
-        card.available_points = 100.0 - w["first_party"]
+        card.available_points = 100.0 - w.get("first_party", 0.0)
         card.availability_note = (
             "no first-party TaaSFlow activity exists for this account"
         )
@@ -308,8 +309,8 @@ def score_intent(
         FactorScore(
             "first_party",
             "First-party TaaSFlow activity",
-            round(w["first_party"] * fp_fraction, 1),
-            w["first_party"],
+            round(w.get("first_party", 0.0) * fp_fraction, 1),
+            w.get("first_party", 0.0),
             fp_detail,
             tuple(collect_evidence(first_party)),
         )
@@ -333,8 +334,8 @@ def score_intent(
         FactorScore(
             "verified_openings",
             "Verified active openings",
-            round(w["verified_openings"] * openings_fraction, 1),
-            w["verified_openings"],
+            round(w.get("verified_openings", 0.0) * openings_fraction, 1),
+            w.get("verified_openings", 0.0),
             openings_detail,
             job_evidence(profile.relevant),
         )
@@ -358,8 +359,8 @@ def score_intent(
         FactorScore(
             "hiring_acceleration",
             "Hiring acceleration",
-            round(w["hiring_acceleration"] * accel_fraction, 1),
-            w["hiring_acceleration"],
+            round(w.get("hiring_acceleration", 0.0) * accel_fraction, 1),
+            w.get("hiring_acceleration", 0.0),
             accel_detail,
         )
     )
@@ -387,8 +388,8 @@ def score_intent(
         FactorScore(
             "aged_roles",
             "Aged / repeated / difficult roles",
-            round(w["aged_roles"] * aged_fraction, 1),
-            w["aged_roles"],
+            round(w.get("aged_roles", 0.0) * aged_fraction, 1),
+            w.get("aged_roles", 0.0),
             "; ".join(aged_notes) or "no ageing pressure detected",
             job_evidence(
                 [j for j in profile.relevant if j.age_days(as_of) >= 45], 3
@@ -418,8 +419,8 @@ def score_intent(
         FactorScore(
             "capacity_gap",
             "Internal recruiting capacity gap",
-            round(w["capacity_gap"] * capacity_fraction, 1),
-            w["capacity_gap"],
+            round(w.get("capacity_gap", 0.0) * capacity_fraction, 1),
+            w.get("capacity_gap", 0.0),
             "; ".join(capacity_notes) or "recruiting capacity unknown",
             tuple(collect_evidence(tech_signals)),
         )
@@ -449,8 +450,8 @@ def score_intent(
         FactorScore(
             "company_trigger",
             "Recent company trigger",
-            round(w["company_trigger"] * trigger_fraction, 1),
-            w["company_trigger"],
+            round(w.get("company_trigger", 0.0) * trigger_fraction, 1),
+            w.get("company_trigger", 0.0),
             trigger_detail,
             trigger_evidence,
         )
@@ -463,13 +464,44 @@ def score_intent(
         FactorScore(
             "buyer_activity",
             "Buyer's relevant activity",
-            round(w["buyer_activity"] * buyer_fraction, 1),
-            w["buyer_activity"],
+            round(w.get("buyer_activity", 0.0) * buyer_fraction, 1),
+            w.get("buyer_activity", 0.0),
             ", ".join(SIGNAL_REGISTRY[s.key].label for s in buyer_signals)
             or "no recent buyer activity",
             tuple(collect_evidence(buyer_signals)),
         )
     )
+
+    # -- buyer reachability -------------------------------------------------
+    # Only scored by profiles that weight it (LinkedIn-first).  When LinkedIn
+    # is the outreach channel, an unreachable buyer is not a lead: a verified
+    # hiring problem you cannot open a conversation about is a research note.
+    if w.get("buyer_reachability", 0.0) > 0:
+        primary = committee.primary if committee else None
+        if primary is not None:
+            reach = primary.reachability(as_of)
+            presence = primary.linkedin
+            bits = []
+            if presence.connection_degree:
+                bits.append(f"{presence.connection_degree}° connection")
+            if presence.mutual_connections:
+                bits.append(f"{presence.mutual_connections} mutual")
+            days = presence.days_since_activity(as_of)
+            if days is not None:
+                bits.append(f"active {days}d ago")
+            bits.append(f"open with a {presence.best_opening_move}")
+            reach_detail = "; ".join(bits)
+        else:
+            reach, reach_detail = 0.0, "no deliverable buyer to reach"
+        card.factors.append(
+            FactorScore(
+                "buyer_reachability",
+                "Buyer reachability on LinkedIn",
+                round(w["buyer_reachability"] * reach, 1),
+                w["buyer_reachability"],
+                reach_detail,
+            )
+        )
 
     # -- penalties ---------------------------------------------------------
     # Negative evidence lowers the score directly.  It is never allowed to be
@@ -514,6 +546,8 @@ def score_intent(
             )
         )
 
+    # A profile that zeroes a factor should not show it on the card at all.
+    card.factors = [f for f in card.factors if f.max_points > 0]
     return card
 
 

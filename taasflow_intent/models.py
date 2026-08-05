@@ -27,26 +27,80 @@ class SourceKind(str, Enum):
     COMPANY_CAREERS = "company_careers"  # the company's own careers page
     COMPANY_WEBSITE = "company_website"  # company site, press room
     STRUCTURED_PROVIDER = "structured_provider"  # PredictLeads / Clay job data
+    APOLLO_JOBS = "apollo_jobs"  # Apollo organization job postings
     CONTACT_DB = "contact_db"  # Apollo / ZoomInfo identity records
     NEWS = "news"  # press coverage
     LINKEDIN = "linkedin"  # profile / post activity
+    SALES_NAVIGATOR = "sales_navigator"  # Sales Navigator list / account page
     AGGREGATOR = "aggregator"  # Indeed & friends — never sufficient alone
     INFERRED = "inferred"  # an AI conclusion, always needs corroboration
 
 
-#: Sources that may substantiate a conclusion on their own.
-AUTHORITATIVE_SOURCES = frozenset(
-    {
-        SourceKind.FIRST_PARTY,
-        SourceKind.CRM,
-        SourceKind.COMPANY_CAREERS,
-        SourceKind.COMPANY_WEBSITE,
-        SourceKind.STRUCTURED_PROVIDER,
-    }
-)
+class ClaimKind(str, Enum):
+    """What a piece of evidence is being asked to prove.
+
+    Authority is not a property of a source alone.  LinkedIn is the best
+    possible source for what a person's title is and what they posted this
+    week, and one of the worst for whether a job is still open.  Judging both
+    with one flat list either throws away the LinkedIn signal or lets it
+    certify hiring it cannot see.
+    """
+
+    HIRING = "hiring"  # roles open, volume, ageing
+    IDENTITY = "identity"  # who someone is, where they work
+    PERSON_ACTIVITY = "person_activity"  # what a buyer said or did
+    COMPANY_EVENT = "company_event"  # funding, expansion, leadership change
+    FIRST_PARTY = "first_party"  # our own site and outreach history
+
+
+#: Which sources may substantiate which claims on their own.
+AUTHORITY: dict[ClaimKind, frozenset[SourceKind]] = {
+    ClaimKind.HIRING: frozenset(
+        {
+            SourceKind.FIRST_PARTY,
+            SourceKind.CRM,
+            SourceKind.COMPANY_CAREERS,
+            SourceKind.COMPANY_WEBSITE,
+            SourceKind.STRUCTURED_PROVIDER,
+            SourceKind.APOLLO_JOBS,
+        }
+    ),
+    ClaimKind.IDENTITY: frozenset(
+        {
+            SourceKind.CONTACT_DB,
+            SourceKind.LINKEDIN,
+            SourceKind.SALES_NAVIGATOR,
+            SourceKind.COMPANY_WEBSITE,
+            SourceKind.CRM,
+            SourceKind.FIRST_PARTY,
+        }
+    ),
+    ClaimKind.PERSON_ACTIVITY: frozenset(
+        {
+            SourceKind.LINKEDIN,
+            SourceKind.SALES_NAVIGATOR,
+            SourceKind.FIRST_PARTY,
+            SourceKind.CRM,
+        }
+    ),
+    ClaimKind.COMPANY_EVENT: frozenset(
+        {
+            SourceKind.COMPANY_WEBSITE,
+            SourceKind.NEWS,
+            SourceKind.STRUCTURED_PROVIDER,
+            SourceKind.LINKEDIN,
+            SourceKind.CRM,
+            SourceKind.FIRST_PARTY,
+        }
+    ),
+    ClaimKind.FIRST_PARTY: frozenset({SourceKind.FIRST_PARTY, SourceKind.CRM}),
+}
 
 #: Sources that can corroborate but never carry a conclusion by themselves.
 WEAK_SOURCES = frozenset({SourceKind.AGGREGATOR, SourceKind.INFERRED})
+
+#: Kept for reporting: sources authoritative for the hiring claim.
+AUTHORITATIVE_SOURCES = AUTHORITY[ClaimKind.HIRING]
 
 
 @dataclass(frozen=True)
@@ -62,15 +116,21 @@ class Evidence:
     url: str
     observed_at: date
     snippet: str = ""
+    #: What this evidence is offered as proof of.
+    claim: ClaimKind = ClaimKind.HIRING
     #: Groups evidence that describes the same real-world event (see
     #: :func:`taasflow_intent.signals.group_events`).
     event_key: str | None = None
     #: Set when this evidence *contradicts* a positive conclusion.
     contradicts: bool = False
 
+    def is_authoritative_for(self, claim: ClaimKind) -> bool:
+        return self.source in AUTHORITY[claim]
+
     @property
     def is_authoritative(self) -> bool:
-        return self.source in AUTHORITATIVE_SOURCES
+        """Authoritative for the claim it is actually making."""
+        return self.is_authoritative_for(self.claim)
 
     @property
     def is_citable(self) -> bool:
@@ -131,11 +191,26 @@ class Signal:
 
 
 class ApplyStatus(str, Enum):
-    """Result of re-checking the company's own application page."""
+    """Whether the role has been confirmed still open.
 
-    OK = "ok"  # page loads, role is live — the only state that counts as active
-    BROKEN = "broken"  # 404 / removed — the role is closed
-    UNCHECKED = "unchecked"  # not verified; logged as unverifiable
+    Two things can confirm it: re-checking the company's own application page,
+    or seeing the posting survive consecutive provider pulls (see
+    :mod:`taasflow_intent.snapshots`).  Without a careers-page crawler the
+    second is what we have, and it is stronger than a single sighting.
+    """
+
+    OK = "ok"  # confirmed live — the only state that counts as active
+    BROKEN = "broken"  # 404 / removed / dropped out of the feed: closed
+    UNCHECKED = "unchecked"  # seen once, never confirmed; logged as unverifiable
+
+
+class Verification(str, Enum):
+    """How an opening's active status was established."""
+
+    NONE = "none"
+    CAREERS_PAGE = "careers_page"  # the application page was fetched
+    SNAPSHOT = "snapshot"  # survived consecutive provider pulls
+    SINGLE_SIGHTING = "single_sighting"  # one pull only — not yet confirmed
 
 
 @dataclass(frozen=True)
@@ -162,6 +237,10 @@ class JobOpening:
     repost_count: int = 0
     #: Skill tag used to detect several roles competing for one scarce skill.
     skill_family: str = ""
+    #: How ``apply_status`` was established.
+    verification: Verification = Verification.NONE
+    #: Number of consecutive provider pulls this posting has appeared in.
+    seen_in_pulls: int = 0
 
     def age_days(self, as_of: date) -> int:
         return (as_of - self.first_seen).days
@@ -202,6 +281,77 @@ class BuyerRole(str, Enum):
 
 
 @dataclass(frozen=True)
+class LinkedInPresence:
+    """How reachable a buyer actually is on LinkedIn.
+
+    When LinkedIn is the outreach channel, "we found the right person" is only
+    half the answer — a 3rd-degree contact who has not posted in a year is a
+    worse lead than a 2nd-degree contact who posted about hiring on Tuesday.
+    """
+
+    connection_degree: int | None = None  # 1, 2 or 3
+    mutual_connections: int = 0
+    follower_count: int | None = None
+    #: Open Profile members can be messaged without a connection or InMail.
+    open_profile: bool = False
+    inmail_available: bool = False
+    last_activity_at: date | None = None
+    posts_last_90d: int = 0
+    headline: str = ""
+    #: A recent post worth replying to, as the opening move.
+    recent_post_url: str = ""
+    recent_post_summary: str = ""
+
+    def days_since_activity(self, as_of: date) -> int | None:
+        if self.last_activity_at is None:
+            return None
+        return (as_of - self.last_activity_at).days
+
+    def reachability(self, as_of: date) -> float:
+        """0..1 estimate of being able to start a conversation this week."""
+        score = 0.0
+        # Route in: how hard is it to get a message in front of them at all.
+        if self.connection_degree == 1:
+            score += 0.45
+        elif self.connection_degree == 2:
+            score += 0.35
+        elif self.open_profile or self.inmail_available:
+            score += 0.25
+        elif self.connection_degree == 3:
+            score += 0.1
+        if self.mutual_connections >= 5:
+            score += 0.15
+        elif self.mutual_connections >= 1:
+            score += 0.08
+        # Signs of life: an inactive profile is a dead channel.
+        days = self.days_since_activity(as_of)
+        if days is not None:
+            if days <= 14:
+                score += 0.3
+            elif days <= 45:
+                score += 0.18
+            elif days <= 90:
+                score += 0.08
+        if self.posts_last_90d >= 3:
+            score += 0.1
+        elif self.posts_last_90d >= 1:
+            score += 0.05
+        return round(min(1.0, score), 3)
+
+    @property
+    def best_opening_move(self) -> str:
+        if self.recent_post_url:
+            return "reply to their recent post"
+        if self.connection_degree == 1:
+            return "direct message"
+        if self.mutual_connections:
+            return "connection request citing a mutual contact"
+        if self.open_profile or self.inmail_available:
+            return "InMail"
+        return "connection request with a note"
+
+
+@dataclass(frozen=True)
 class Person:
     """A potential member of an account's buying committee."""
 
@@ -220,7 +370,16 @@ class Person:
     started_role_at: date | None = None
     #: 0..1 estimate of how reachable/active they are on LinkedIn.
     activity_score: float = 0.0
+    #: LinkedIn reachability detail; the outreach channel's own data.
+    linkedin: LinkedInPresence = field(default_factory=LinkedInPresence)
+    #: Apollo person id, for enrichment and suppression lookups.
+    apollo_id: str = ""
     evidence: tuple[Evidence, ...] = ()
+
+    def reachability(self, as_of: date) -> float:
+        """Prefer measured LinkedIn presence; fall back to the coarse score."""
+        measured = self.linkedin.reachability(as_of)
+        return measured if measured > 0 else self.activity_score
 
     def employment_age_days(self, as_of: date) -> int | None:
         if self.employment_verified_at is None:

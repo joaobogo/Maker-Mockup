@@ -198,6 +198,15 @@ def acme() -> dict:
                 "company_domain": "acme.io",
                 "employment_verified_at": ago(2),
                 "activity_score": 0.8,
+                "linkedin": {
+                    "connection_degree": 2,
+                    "mutual_connections": 7,
+                    "last_activity_at": ago(5),
+                    "posts_last_90d": 4,
+                    "headline": "VP Talent Acquisition | scaling teams across US/EU",
+                    "recent_post_url": "https://www.linkedin.com/posts/jane-smith-ta_scaling-recruiting",
+                    "recent_post_summary": "Scaling the recruiting function faster than I can hire recruiters",
+                },
                 "evidence": [
                     {
                         "source": "contact_db",
@@ -214,6 +223,7 @@ def acme() -> dict:
                 "company_domain": "acme.io",
                 "employment_verified_at": ago(2),
                 "activity_score": 0.4,
+                "linkedin": {"connection_degree": 3, "mutual_connections": 1},
             },
             {
                 "name": "Priya Raman",
