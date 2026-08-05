@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+
+# Runtime state produced by the intent engine, not source.
+data/history.json
+data/feedback.jsonl
+data/dossiers.json

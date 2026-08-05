@@ -1,0 +1,918 @@
+{
+  "as_of": "2026-08-05",
+  "accounts": [
+    {
+      "segment": "series_a_c",
+      "company": {
+        "domain": "acme.io",
+        "name": "Acme Technologies",
+        "employee_count": 420,
+        "stage": "series_c",
+        "industry": "b2b_saas",
+        "countries": [
+          "US",
+          "GB",
+          "DE"
+        ],
+        "internal_recruiters": 2,
+        "uses_agencies": true,
+        "ats": "greenhouse",
+        "evidence": [
+          {
+            "source": "company_website",
+            "url": "https://acme.io/about",
+            "observed_at": "2026-08-02",
+            "snippet": "420 people across three countries"
+          }
+        ]
+      },
+      "openings": [
+        {
+          "title": "Senior Backend Engineer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/senior-backend-engineer",
+          "first_seen": "2026-05-23",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "ACM-101",
+          "apply_status": "ok",
+          "repost_count": 1,
+          "skill_family": "distributed-systems"
+        },
+        {
+          "title": "Staff Backend Engineer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/staff-backend-engineer",
+          "first_seen": "2026-05-27",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "ACM-102",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": "distributed-systems"
+        },
+        {
+          "title": "Platform Engineer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/platform-engineer",
+          "first_seen": "2026-05-29",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "engineering",
+          "requisition_id": "ACM-103",
+          "apply_status": "ok",
+          "repost_count": 1,
+          "skill_family": "distributed-systems"
+        },
+        {
+          "title": "Site Reliability Engineer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/site-reliability-engineer",
+          "first_seen": "2026-05-31",
+          "last_seen": "2026-08-04",
+          "location": "DE",
+          "country": "DE",
+          "department": "engineering",
+          "requisition_id": "ACM-104",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": "distributed-systems"
+        },
+        {
+          "title": "Senior Data Engineer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/senior-data-engineer",
+          "first_seen": "2026-06-02",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "data",
+          "requisition_id": "ACM-105",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": "distributed-systems"
+        },
+        {
+          "title": "Engineering Manager",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/engineering-manager",
+          "first_seen": "2026-06-04",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "ACM-106",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Product Manager",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/product-manager",
+          "first_seen": "2026-07-12",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "product",
+          "requisition_id": "ACM-107",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Senior Product Designer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/senior-product-designer",
+          "first_seen": "2026-07-14",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "design",
+          "requisition_id": "ACM-108",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Enterprise Account Executive",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/enterprise-account-executive",
+          "first_seen": "2026-07-15",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "sales",
+          "requisition_id": "ACM-109",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Account Executive, DACH",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/account-executive,-dach",
+          "first_seen": "2026-07-16",
+          "last_seen": "2026-08-04",
+          "location": "DE",
+          "country": "DE",
+          "department": "sales",
+          "requisition_id": "ACM-110",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Sales Engineer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/sales-engineer",
+          "first_seen": "2026-07-18",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "sales",
+          "requisition_id": "ACM-111",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Demand Generation Manager",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/demand-generation-manager",
+          "first_seen": "2026-07-19",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "marketing",
+          "requisition_id": "ACM-112",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Customer Success Manager",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/customer-success-manager",
+          "first_seen": "2026-07-21",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "customer success",
+          "requisition_id": "ACM-113",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Frontend Engineer",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/frontend-engineer",
+          "first_seen": "2026-07-22",
+          "last_seen": "2026-08-04",
+          "location": "DE",
+          "country": "DE",
+          "department": "engineering",
+          "requisition_id": "ACM-114",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Frontend Engineer, Growth",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/frontend-engineer,-growth",
+          "first_seen": "2026-07-24",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "ACM-115",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Financial Analyst",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/financial-analyst",
+          "first_seen": "2026-07-26",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "finance",
+          "requisition_id": "ACM-116",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Revenue Operations Lead",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/revenue-operations-lead",
+          "first_seen": "2026-07-28",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "operations",
+          "requisition_id": "ACM-117",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Solutions Architect",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/solutions-architect",
+          "first_seen": "2026-07-30",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "engineering",
+          "requisition_id": "ACM-118",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Solutions Architect (Remote)",
+          "source": "structured_provider",
+          "url": "https://provider.example.com/jobs/acme-solutions-architect",
+          "first_seen": "2026-07-31",
+          "last_seen": "2026-08-04",
+          "country": "GB",
+          "department": "engineering",
+          "requisition_id": "ACM-118",
+          "apply_status": "ok"
+        },
+        {
+          "title": "Head of Legal",
+          "source": "company_careers",
+          "url": "https://acme.io/careers/head-of-legal",
+          "first_seen": "2026-07-06",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "legal",
+          "requisition_id": null,
+          "apply_status": "unchecked",
+          "repost_count": 0,
+          "skill_family": ""
+        }
+      ],
+      "signals": [
+        {
+          "key": "abandoned_intake",
+          "observed_at": "2026-07-28",
+          "evidence": [
+            {
+              "source": "first_party",
+              "url": "https://taasflow.com/intake/session/8812",
+              "observed_at": "2026-07-28",
+              "snippet": "Intake started for 6 engineering roles, abandoned at step 3"
+            }
+          ]
+        },
+        {
+          "key": "multi_visitor_same_company",
+          "observed_at": "2026-07-30",
+          "evidence": [
+            {
+              "source": "first_party",
+              "url": "https://taasflow.com/analytics/visitors/acme.io",
+              "observed_at": "2026-07-30",
+              "snippet": "Three visitors from acme.io, pricing and pilot pages"
+            }
+          ]
+        },
+        {
+          "key": "funding_round",
+          "observed_at": "2026-06-26",
+          "event_key": "acme-series-c",
+          "evidence": [
+            {
+              "source": "news",
+              "url": "https://techpress.example.com/acme-series-c",
+              "observed_at": "2026-06-26",
+              "snippet": "Acme raises $48M Series C to expand across Europe",
+              "event_key": "acme-series-c"
+            }
+          ]
+        },
+        {
+          "key": "expansion_hiring_cluster",
+          "observed_at": "2026-06-28",
+          "event_key": "acme-series-c",
+          "evidence": [
+            {
+              "source": "company_website",
+              "url": "https://acme.io/blog/series-c",
+              "observed_at": "2026-06-28",
+              "snippet": "We are opening 20 roles across engineering and go-to-market"
+            }
+          ]
+        },
+        {
+          "key": "agency_usage",
+          "observed_at": "2026-07-11",
+          "evidence": [
+            {
+              "source": "company_careers",
+              "url": "https://acme.io/careers/agency-policy",
+              "observed_at": "2026-07-11",
+              "snippet": "Agency submissions accepted for engineering requisitions"
+            }
+          ]
+        },
+        {
+          "key": "buyer_posted_hiring_pain",
+          "observed_at": "2026-07-31",
+          "person_linkedin_url": "https://www.linkedin.com/in/jane-smith-ta",
+          "evidence": [
+            {
+              "source": "linkedin",
+              "url": "https://www.linkedin.com/posts/jane-smith-ta_scaling-recruiting",
+              "observed_at": "2026-07-31",
+              "snippet": "Scaling the recruiting function faster than I can hire recruiters"
+            }
+          ]
+        }
+      ],
+      "people": [
+        {
+          "name": "Jane Smith",
+          "linkedin_url": "https://www.linkedin.com/in/jane-smith-ta",
+          "title": "VP Talent Acquisition",
+          "company_domain": "acme.io",
+          "employment_verified_at": "2026-08-03",
+          "activity_score": 0.8,
+          "evidence": [
+            {
+              "source": "contact_db",
+              "url": "https://app.apollo.io/people/jane-smith",
+              "observed_at": "2026-08-03",
+              "snippet": "VP Talent Acquisition, Acme Technologies"
+            }
+          ]
+        },
+        {
+          "name": "Daniel Ortiz",
+          "linkedin_url": "https://www.linkedin.com/in/daniel-ortiz-coo",
+          "title": "Chief Operating Officer",
+          "company_domain": "acme.io",
+          "employment_verified_at": "2026-08-03",
+          "activity_score": 0.4
+        },
+        {
+          "name": "Priya Raman",
+          "linkedin_url": "https://www.linkedin.com/in/priya-raman",
+          "title": "Recruiting Coordinator",
+          "company_domain": "acme.io",
+          "employment_verified_at": "2026-08-03",
+          "no_purchasing_influence": true
+        }
+      ]
+    },
+    {
+      "segment": "mid_market",
+      "company": {
+        "domain": "northwind.com",
+        "name": "Northwind Logistics",
+        "employee_count": 2200,
+        "stage": "public",
+        "industry": "logistics",
+        "internal_recruiters": 6,
+        "hiring_freeze": true
+      },
+      "openings": [
+        {
+          "title": "Warehouse Systems Engineer",
+          "source": "company_careers",
+          "url": "https://northwind.com/careers/warehouse-systems-engineer",
+          "first_seen": "2026-06-16",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": null,
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Operations Analyst",
+          "source": "company_careers",
+          "url": "https://northwind.com/careers/operations-analyst",
+          "first_seen": "2026-06-26",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "operations",
+          "requisition_id": null,
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        }
+      ],
+      "signals": [],
+      "people": [
+        {
+          "name": "Alan Reid",
+          "linkedin_url": "https://www.linkedin.com/in/alan-reid",
+          "title": "VP Talent Acquisition",
+          "company_domain": "northwind.com",
+          "employment_verified_at": "2026-08-02"
+        }
+      ]
+    },
+    {
+      "segment": "series_a_c",
+      "company": {
+        "domain": "latticelabs.ai",
+        "name": "Lattice Labs",
+        "employee_count": 90,
+        "stage": "series_a",
+        "industry": "ai",
+        "internal_recruiters": 1
+      },
+      "openings": [
+        {
+          "title": "Machine Learning Engineer",
+          "source": "aggregator",
+          "url": "https://jobs.example.com/lattice-ml-engineer",
+          "first_seen": "2026-07-16",
+          "last_seen": "2026-08-03",
+          "country": "US",
+          "department": "engineering",
+          "apply_status": "ok"
+        },
+        {
+          "title": "Research Scientist",
+          "source": "aggregator",
+          "url": "https://jobs.example.com/lattice-research-scientist",
+          "first_seen": "2026-07-18",
+          "last_seen": "2026-08-03",
+          "country": "US",
+          "department": "engineering",
+          "apply_status": "ok"
+        }
+      ],
+      "signals": [],
+      "people": [
+        {
+          "name": "Sam Iyer",
+          "linkedin_url": "https://www.linkedin.com/in/sam-iyer",
+          "title": "Co-Founder & CEO",
+          "company_domain": "latticelabs.ai",
+          "employment_verified_at": "2026-08-04"
+        }
+      ]
+    },
+    {
+      "segment": "enterprise",
+      "company": {
+        "domain": "globex.com",
+        "name": "Globex Industrial",
+        "employee_count": 14000,
+        "stage": "public",
+        "industry": "manufacturing_tech",
+        "internal_recruiters": 9,
+        "recruiting_team_recently_expanded": true,
+        "evidence": [
+          {
+            "source": "linkedin",
+            "url": "https://www.linkedin.com/company/globex/posts/ta-team",
+            "observed_at": "2026-07-16",
+            "snippet": "Welcoming four new talent partners to the team"
+          }
+        ]
+      },
+      "openings": [
+        {
+          "title": "Field Engineer 0",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-0",
+          "first_seen": "2026-07-26",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "GLX-200",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 1",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-1",
+          "first_seen": "2026-07-25",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "engineering",
+          "requisition_id": "GLX-201",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 2",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-2",
+          "first_seen": "2026-07-24",
+          "last_seen": "2026-08-04",
+          "location": "DE",
+          "country": "DE",
+          "department": "engineering",
+          "requisition_id": "GLX-202",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 3",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-3",
+          "first_seen": "2026-07-23",
+          "last_seen": "2026-08-04",
+          "location": "FR",
+          "country": "FR",
+          "department": "engineering",
+          "requisition_id": "GLX-203",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 4",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-4",
+          "first_seen": "2026-07-22",
+          "last_seen": "2026-08-04",
+          "location": "NL",
+          "country": "NL",
+          "department": "engineering",
+          "requisition_id": "GLX-204",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 5",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-5",
+          "first_seen": "2026-07-21",
+          "last_seen": "2026-08-04",
+          "location": "ES",
+          "country": "ES",
+          "department": "engineering",
+          "requisition_id": "GLX-205",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 6",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-6",
+          "first_seen": "2026-07-20",
+          "last_seen": "2026-08-04",
+          "location": "PL",
+          "country": "PL",
+          "department": "engineering",
+          "requisition_id": "GLX-206",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 7",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-7",
+          "first_seen": "2026-07-19",
+          "last_seen": "2026-08-04",
+          "location": "SE",
+          "country": "SE",
+          "department": "engineering",
+          "requisition_id": "GLX-207",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 8",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-8",
+          "first_seen": "2026-07-18",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "GLX-208",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 9",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-9",
+          "first_seen": "2026-07-17",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "engineering",
+          "requisition_id": "GLX-209",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 10",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-10",
+          "first_seen": "2026-07-16",
+          "last_seen": "2026-08-04",
+          "location": "DE",
+          "country": "DE",
+          "department": "engineering",
+          "requisition_id": "GLX-210",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 11",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-11",
+          "first_seen": "2026-07-15",
+          "last_seen": "2026-08-04",
+          "location": "FR",
+          "country": "FR",
+          "department": "engineering",
+          "requisition_id": "GLX-211",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 12",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-12",
+          "first_seen": "2026-07-14",
+          "last_seen": "2026-08-04",
+          "location": "NL",
+          "country": "NL",
+          "department": "engineering",
+          "requisition_id": "GLX-212",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 13",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-13",
+          "first_seen": "2026-07-13",
+          "last_seen": "2026-08-04",
+          "location": "ES",
+          "country": "ES",
+          "department": "engineering",
+          "requisition_id": "GLX-213",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 14",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-14",
+          "first_seen": "2026-07-12",
+          "last_seen": "2026-08-04",
+          "location": "PL",
+          "country": "PL",
+          "department": "engineering",
+          "requisition_id": "GLX-214",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Field Engineer 15",
+          "source": "company_careers",
+          "url": "https://globex.com/careers/field-engineer-15",
+          "first_seen": "2026-07-11",
+          "last_seen": "2026-08-04",
+          "location": "SE",
+          "country": "SE",
+          "department": "engineering",
+          "requisition_id": "GLX-215",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        }
+      ],
+      "signals": [
+        {
+          "key": "decentralised_global_hiring",
+          "observed_at": "2026-07-06",
+          "evidence": [
+            {
+              "source": "company_careers",
+              "url": "https://globex.com/careers",
+              "observed_at": "2026-07-06",
+              "snippet": "Regional hiring managed by each country office"
+            }
+          ]
+        }
+      ],
+      "people": [
+        {
+          "name": "Marta Kowalski",
+          "linkedin_url": "https://www.linkedin.com/in/marta-kowalski",
+          "title": "Head of Global Talent Acquisition",
+          "company_domain": "globex.com",
+          "employment_verified_at": "2026-08-01",
+          "activity_score": 0.5
+        }
+      ]
+    },
+    {
+      "segment": "series_a_c",
+      "company": {
+        "domain": "talentbridge.io",
+        "name": "TalentBridge Recruiting",
+        "employee_count": 60,
+        "stage": "private",
+        "industry": "staffing",
+        "is_recruiting_agency": true,
+        "internal_recruiters": 25
+      },
+      "openings": [
+        {
+          "title": "Recruitment Consultant",
+          "source": "company_careers",
+          "url": "https://talentbridge.io/careers/recruitment-consultant",
+          "first_seen": "2026-07-06",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "people",
+          "requisition_id": null,
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Delivery Consultant",
+          "source": "company_careers",
+          "url": "https://talentbridge.io/careers/delivery-consultant",
+          "first_seen": "2026-07-11",
+          "last_seen": "2026-08-04",
+          "location": "GB",
+          "country": "GB",
+          "department": "people",
+          "requisition_id": null,
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        }
+      ],
+      "signals": [],
+      "people": [
+        {
+          "name": "Chris Doyle",
+          "linkedin_url": "https://www.linkedin.com/in/chris-doyle",
+          "title": "Managing Director",
+          "company_domain": "talentbridge.io",
+          "employment_verified_at": "2026-08-03"
+        }
+      ]
+    },
+    {
+      "segment": "mid_market",
+      "company": {
+        "domain": "meridianhealth.com",
+        "name": "Meridian Health Systems",
+        "employee_count": 1800,
+        "stage": "private",
+        "industry": "healthtech",
+        "internal_recruiters": 8
+      },
+      "openings": [
+        {
+          "title": "Product Manager",
+          "source": "company_careers",
+          "url": "https://meridianhealth.com/careers/product-manager",
+          "first_seen": "2026-07-16",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "product",
+          "requisition_id": "MER-1",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "Backend Engineer",
+          "source": "company_careers",
+          "url": "https://meridianhealth.com/careers/backend-engineer",
+          "first_seen": "2026-07-18",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "MER-2",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        },
+        {
+          "title": "QA Engineer",
+          "source": "company_careers",
+          "url": "https://meridianhealth.com/careers/qa-engineer",
+          "first_seen": "2026-07-21",
+          "last_seen": "2026-08-04",
+          "location": "US",
+          "country": "US",
+          "department": "engineering",
+          "requisition_id": "MER-3",
+          "apply_status": "ok",
+          "repost_count": 0,
+          "skill_family": ""
+        }
+      ],
+      "signals": [
+        {
+          "key": "funding_round",
+          "observed_at": "2025-02-11",
+          "evidence": [
+            {
+              "source": "news",
+              "url": "https://techpress.example.com/meridian-series-d",
+              "observed_at": "2025-02-11",
+              "snippet": "Meridian raises $80M"
+            }
+          ]
+        }
+      ],
+      "people": [
+        {
+          "name": "Erica Lund",
+          "linkedin_url": "https://www.linkedin.com/in/erica-lund",
+          "title": "Director of Talent Acquisition",
+          "company_domain": "meridianhealth.com",
+          "employment_verified_at": "2026-08-02",
+          "activity_score": 0.3
+        }
+      ]
+    }
+  ]
+}
