@@ -130,3 +130,42 @@ class FakeMTA:
                 writer.close()
             except OSError:
                 pass
+
+
+class ThreadedMTA:
+    """Runs a FakeMTA on its own event loop in a background thread.
+
+    Needed whenever the code under test calls asyncio.run() itself, since the
+    server cannot then share its loop.
+    """
+
+    def __init__(self, behaviour: Behaviour):
+        self.behaviour = behaviour
+        self.port = 0
+        self._loop = None
+        self._thread = None
+        self._mta = None
+
+    def __enter__(self) -> "ThreadedMTA":
+        import threading
+
+        ready = threading.Event()
+
+        def serve() -> None:
+            self._loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(self._loop)
+            self._mta = FakeMTA(self.behaviour)
+            self.port = self._loop.run_until_complete(self._mta.start())
+            ready.set()
+            self._loop.run_forever()
+
+        self._thread = threading.Thread(target=serve, daemon=True)
+        self._thread.start()
+        ready.wait(10)
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._loop.stop)
+        if self._thread is not None:
+            self._thread.join(timeout=5)

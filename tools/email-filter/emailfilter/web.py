@@ -31,9 +31,28 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .pipeline import Pipeline, RunConfig, open_text, sniff_delimiter
-from .report import build_json, write_reports
+import asyncio
+
+from .domaincache import DomainCache
+from .pipeline import (
+    Pipeline,
+    RunConfig,
+    open_text,
+    resolve_email_column,
+    sniff_delimiter,
+)
+from .report import build_json, smtp_cost_model, write_reports, write_smtp_reports
 from .scoring import Policy
+from .verify import (
+    VerifyConfig,
+    VerifyStats,
+    iter_csv_addresses,
+    preflight,
+    resolve_missing_mx,
+    run_rounds,
+    write_outputs,
+)
+from .verifycache import VerifyCache
 
 UI_PATH = Path(__file__).parent / "data" / "ui.html"
 
@@ -47,7 +66,7 @@ STATUS_RUNNING = "running"
 STATUS_DONE = "done"
 STATUS_ERROR = "error"
 
-DOWNLOADABLE = {
+DOWNLOADABLE_FILTER = {
     "verify": "verify.csv",
     "rejected": "rejected.csv",
     "review": "review.csv",
@@ -55,6 +74,19 @@ DOWNLOADABLE = {
     "report": "report.md",
     "report_json": "report.json",
 }
+
+DOWNLOADABLE_VERIFY = {
+    "deliverable": "deliverable.csv",
+    "undeliverable": "undeliverable.csv",
+    "undetermined": "undetermined.csv",
+    "smtp_report": "smtp-report.md",
+    "smtp_report_json": "smtp-report.json",
+}
+
+KIND_FILTER = "filter"
+KIND_VERIFY = "verify"
+
+DOWNLOADABLE = {KIND_FILTER: DOWNLOADABLE_FILTER, KIND_VERIFY: DOWNLOADABLE_VERIFY}
 
 
 @dataclass
@@ -64,6 +96,8 @@ class Job:
     input_path: Path
     output_dir: Path
     options: dict
+    kind: str = KIND_FILTER
+    source_job: str = ""
     status: str = STATUS_QUEUED
     phase: str = "queued"
     progress: dict = field(default_factory=dict)
@@ -77,6 +111,8 @@ class Job:
         return {
             "id": self.id,
             "name": self.name,
+            "kind": self.kind,
+            "source_job": self.source_job,
             "status": self.status,
             "phase": self.phase,
             "progress": self.progress,
@@ -93,7 +129,7 @@ class Job:
             return []
         return [
             key
-            for key, filename in DOWNLOADABLE.items()
+            for key, filename in DOWNLOADABLE[self.kind].items()
             if (self.output_dir / filename).exists()
         ]
 
@@ -109,6 +145,9 @@ class JobManager:
     def __init__(self, workdir: Path, cache_path: Path):
         self.workdir = workdir
         self.cache_path = cache_path
+        # Shared across jobs so SMTP results and catch-all findings carry
+        # over, and an interrupted run resumes instead of re-probing.
+        self.verify_cache_path = workdir / "verify-cache.sqlite"
         self.workdir.mkdir(parents=True, exist_ok=True)
         self._jobs: dict[str, Job] = {}
         self._order: list[str] = []
@@ -129,7 +168,15 @@ class JobManager:
 
     # -- submission -------------------------------------------------------
 
-    def submit(self, name: str, input_path: Path, options: dict) -> Job:
+    def submit(
+        self,
+        name: str,
+        input_path: Path,
+        options: dict,
+        *,
+        kind: str = KIND_FILTER,
+        source_job: str = "",
+    ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job = Job(
             id=job_id,
@@ -137,6 +184,8 @@ class JobManager:
             input_path=input_path,
             output_dir=self.workdir / job_id,
             options=options,
+            kind=kind,
+            source_job=source_job,
         )
         with self._lock:
             self._jobs[job_id] = job
@@ -153,7 +202,10 @@ class JobManager:
             if job is None:
                 continue
             try:
-                self._execute(job)
+                if job.kind == KIND_VERIFY:
+                    self._execute_verify(job)
+                else:
+                    self._execute(job)
             except Exception:
                 job.status = STATUS_ERROR
                 job.error = traceback.format_exc(limit=4)
@@ -204,6 +256,139 @@ class JobManager:
         job.stats = build_json(stats, policy, price)
         job.status = STATUS_DONE
         job.phase = "done"
+        job.finished = time.time()
+
+    def _execute_verify(self, job: Job) -> None:
+        """Run the SMTP stage for one job."""
+        job.status = STATUS_RUNNING
+        job.started = time.time()
+        job.phase = "preparing"
+
+        options = job.options
+        try:
+            config = VerifyConfig(
+                helo=(options.get("helo") or "").strip(),
+                mail_from=(options.get("mail_from") or "").strip(),
+                port=int(options.get("port", 25)),
+                probe_delay=float(options.get("probe_delay", 0.4)),
+                domain_concurrency=int(options.get("domain_concurrency", 20)),
+                max_attempts=max(int(options.get("rounds", 2)), 1),
+                detect_catch_all=bool(options.get("detect_catch_all", True)),
+            )
+        except ValueError as exc:
+            return self._fail(job, str(exc))
+
+        delimiter = sniff_delimiter(job.input_path, None)
+        with open_text(job.input_path) as handle:
+            import csv as _csv
+
+            header = [c.strip() for c in next(_csv.reader(handle, delimiter=delimiter), [])]
+        if not header:
+            return self._fail(job, f"{job.input_path} is empty")
+
+        column = options.get("email_column") or ("ef_email" if "ef_email" in header else None)
+        try:
+            index = resolve_email_column(header, column)
+        except ValueError as exc:
+            return self._fail(job, str(exc))
+
+        domain_cache = DomainCache(self.cache_path)
+        verify_cache = VerifyCache(self.verify_cache_path)
+        try:
+            queued = verify_cache.enqueue(
+                (email, domain)
+                for _row, email, domain in iter_csv_addresses(
+                    job.input_path, delimiter, index, True
+                )
+                if email
+            )
+            job.progress = {"phase": "preparing", "queued": queued}
+
+            job.phase = "resolving"
+            resolve_missing_mx(verify_cache, domain_cache, config)
+
+            pending = verify_cache.pending_domains(config.max_attempts)
+            total = sum(count for _domain, count in pending)
+
+            if not options.get("skip_preflight") and pending:
+                job.phase = "preflight"
+                problem = asyncio.run(
+                    preflight(domain_cache, config, [d for d, _ in pending])
+                )
+                if problem:
+                    return self._fail(job, problem)
+
+            def progress(stats: VerifyStats) -> None:
+                job.progress = {
+                    "phase": "probing",
+                    "done": stats.addresses_done,
+                    "total": total,
+                    "domains": stats.domains_done,
+                    "statuses": dict(stats.statuses),
+                }
+
+            state = {"round": 1}
+
+            def on_phase(phase: str, info: dict) -> None:
+                state.update(info)
+                job.phase = phase
+
+            def sleeper(seconds: float) -> None:
+                # Surface the greylisting wait as a countdown rather than
+                # letting the UI sit on a stalled progress bar for a quarter
+                # of an hour.
+                deadline = time.time() + seconds
+                while True:
+                    remaining = deadline - time.time()
+                    if remaining <= 0:
+                        return
+                    job.progress = {
+                        "phase": "waiting",
+                        "remaining": int(remaining),
+                        "round": state.get("round", 1),
+                    }
+                    time.sleep(min(1.0, remaining))
+
+            job.phase = "probing"
+            stats = run_rounds(
+                verify_cache,
+                domain_cache,
+                config,
+                rounds=int(options.get("rounds", 2)),
+                retry_after=int(options.get("retry_after", 900)),
+                progress=progress,
+                on_phase=on_phase,
+                sleeper=sleeper,
+            )
+
+            job.phase = "writing"
+            write_outputs(
+                job.input_path, job.output_dir, delimiter, index, True,
+                header, verify_cache,
+            )
+            price = float(options.get("price_per_email", 0.0008))
+            write_smtp_reports(job.output_dir, stats, price)
+            job.stats = {
+                "domains": stats.domains_done,
+                "addresses": stats.addresses_done,
+                "sessions": stats.sessions_opened,
+                "catch_all_domains": stats.catch_all_domains,
+                "statuses": dict(stats.statuses.most_common()),
+                "cost_model": smtp_cost_model(stats, price),
+            }
+        finally:
+            domain_cache.close()
+            verify_cache.close()
+
+        job.status = STATUS_DONE
+        job.phase = "done"
+        job.finished = time.time()
+
+    @staticmethod
+    def _fail(job: Job, message: str) -> None:
+        job.status = STATUS_ERROR
+        job.error = message
+        job.phase = "error"
         job.finished = time.time()
 
 
@@ -338,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send_error_json("not found", 404)
 
     def _download(self, job: Job, key: str) -> None:
-        filename = DOWNLOADABLE.get(key)
+        filename = DOWNLOADABLE[job.kind].get(key)
         if filename is None:
             return self._send_error_json("unknown file", 404)
         # Resolved against the job's own directory, so a crafted key cannot
@@ -412,6 +597,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             payload = json.loads(self._read_body() or b"{}")
             options = payload.get("options", {})
+            kind = payload.get("kind", KIND_FILTER)
+
+            if kind == KIND_VERIFY:
+                return self._create_verify_job(payload, options)
+
             raw = (payload.get("path") or "").strip()
             if not raw:
                 raise ValueError("path is required")
@@ -421,6 +611,45 @@ class Handler(BaseHTTPRequestHandler):
             name = input_path.name
 
         job = self.manager.submit(name, input_path, options)
+        self._send_json(job.public(), 201)
+
+    def _create_verify_job(self, payload: dict, options: dict) -> None:
+        """Queue an SMTP run, usually against a finished filter run."""
+        source_id = (payload.get("source_job") or "").strip()
+        source_job = ""
+
+        if source_id:
+            source = self.manager.get(source_id)
+            if source is None:
+                raise ValueError("no such source run")
+            if source.status != STATUS_DONE:
+                raise ValueError("the source run has not finished")
+            input_path = source.output_dir / "verify.csv"
+            if not input_path.exists():
+                raise ValueError("that run produced no verify.csv")
+            name = f"SMTP · {source.name}"
+            source_job = source.id
+        else:
+            raw = (payload.get("path") or "").strip()
+            if not raw:
+                raise ValueError("choose a completed run, or give a path")
+            input_path = Path(raw).expanduser()
+            if not input_path.exists():
+                raise ValueError(f"no such file: {input_path}")
+            name = f"SMTP · {input_path.name}"
+
+        if not (options.get("helo") or "").strip():
+            raise ValueError(
+                "a HELO hostname is required, and it must resolve to this machine"
+            )
+        if not (options.get("mail_from") or "").strip():
+            raise ValueError(
+                "a MAIL FROM address is required, at a domain you control"
+            )
+
+        job = self.manager.submit(
+            name, input_path, options, kind=KIND_VERIFY, source_job=source_job
+        )
         self._send_json(job.public(), 201)
 
 

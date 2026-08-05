@@ -197,6 +197,54 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
       </div>
     </div>
 
+    <div class="card">
+      <h2>SMTP verification <span class="pill queued" style="vertical-align:middle">stage two</span></h2>
+      <p class="hint">Ask the receiving mail servers which addresses actually have mailboxes.
+      Needs outbound port 25 and an IP with matching forward and reverse DNS.</p>
+
+      <div class="row">
+        <div>
+          <label for="v_source">Verify the output of</label>
+          <select id="v_source"><option value="">— no finished run yet —</option></select>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <div><label for="v_helo">HELO hostname <b style="color:var(--bad)">*</b></label>
+          <input type="text" id="v_helo" class="mono" placeholder="mail.yourdomain.com"></div>
+        <div><label for="v_from">MAIL FROM address <b style="color:var(--bad)">*</b></label>
+          <input type="text" id="v_from" class="mono" placeholder="probe@yourdomain.com"></div>
+      </div>
+      <p class="note" style="margin-top:8px">No defaults on purpose. A HELO name that does not
+      resolve back to this machine gets rejected by exactly the well-run servers whose answers
+      are worth having.</p>
+
+      <div class="row" style="margin-top:12px">
+        <div><label for="v_delay">Seconds between recipients</label>
+          <input type="number" id="v_delay" value="0.4" step="0.1" min="0"></div>
+        <div><label for="v_conc">Domains in parallel</label>
+          <input type="number" id="v_conc" value="20" min="1"></div>
+        <div><label for="v_rounds">Rounds</label>
+          <input type="number" id="v_rounds" value="2" min="1" max="5"></div>
+        <div><label for="v_retry">Wait between rounds (s)</label>
+          <input type="number" id="v_retry" value="900" min="0"></div>
+      </div>
+
+      <div class="opts" style="margin-top:14px">
+        <label class="check"><input type="checkbox" id="v_catchall" checked>
+          <span>Catch-all control probe<small>without it, catch-all domains report every address as deliverable</small></span></label>
+        <label class="check"><input type="checkbox" id="v_skippre">
+          <span>Skip preflight<small>do not test port 25 first</small></span></label>
+      </div>
+
+      <div style="margin-top:16px; display:flex; gap:10px; align-items:center">
+        <button id="v_run" type="button">Start SMTP run</button>
+        <span id="v_msg" class="note" style="margin:0"></span>
+      </div>
+      <p class="note">Pacing is not a speed dial. Raising the parallelism does not finish sooner,
+      it gets the connecting IP blocked and the run stops learning anything.</p>
+    </div>
+
     <div id="detail"></div>
   </div>
 
@@ -299,6 +347,144 @@ $("run").onclick = async () => {
   }
 };
 
+
+function verifyOptions() {
+  return {
+    helo: $("v_helo").value.trim(),
+    mail_from: $("v_from").value.trim(),
+    probe_delay: parseFloat($("v_delay").value || "0.4"),
+    domain_concurrency: parseInt($("v_conc").value || "20", 10),
+    rounds: parseInt($("v_rounds").value || "2", 10),
+    retry_after: parseInt($("v_retry").value || "900", 10),
+    detect_catch_all: $("v_catchall").checked,
+    skip_preflight: $("v_skippre").checked,
+    price_per_email: parseFloat($("o_price").value || "0.0008"),
+  };
+}
+
+$("v_run").onclick = async () => {
+  const btn = $("v_run"), msg = $("v_msg");
+  btn.disabled = true; msg.textContent = "Submitting…";
+  try {
+    const res = await fetch("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "verify",
+        source_job: $("v_source").value,
+        options: verifyOptions(),
+      }),
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    selected = data.id;
+    msg.textContent = "Queued.";
+    setTimeout(() => { if (msg.textContent === "Queued.") msg.textContent = ""; }, 4000);
+    await refresh();
+  } catch (e) {
+    msg.innerHTML = '<span style="color:var(--bad)">' + esc(e.message) + "</span>";
+  } finally { btn.disabled = false; }
+};
+
+function fillSources(jobs) {
+  const sel = $("v_source");
+  const done = jobs.filter((j) => j.kind === "filter" && j.status === "done");
+  const keep = sel.value;
+  sel.innerHTML = done.length
+    ? done.map((j) => '<option value="' + j.id + '">' + esc(j.name) + " · " +
+        fmt((j.stats && j.stats.buckets && j.stats.buckets.verify) || 0) + " addresses</option>").join("")
+    : '<option value="">— no finished run yet —</option>';
+  if (keep && done.some((j) => j.id === keep)) sel.value = keep;
+}
+
+function renderVerify(j) {
+  if (j.status === "error") {
+    return '<div class="card"><h2>SMTP run failed</h2><div class="err">' + esc(j.error) + "</div>" +
+      '<p class="note">If port 25 is blocked, most cloud providers will unblock it on request. ' +
+      "A residential ISP almost certainly will not.</p></div>";
+  }
+  if (j.status !== "done") {
+    const p = j.progress || {};
+    let label = "Preparing…", frac = null;
+    if (j.phase === "resolving") label = "Looking up mail exchangers…";
+    else if (j.phase === "preflight") label = "Checking that port 25 is reachable…";
+    else if (j.phase === "waiting")
+      label = "Waiting " + fmt(p.remaining) + "s for greylisting to clear before round " + (p.round || 2);
+    else if (j.phase === "probing" || j.phase === "writing") {
+      label = "Probing — " + fmt(p.done) + " of " + fmt(p.total) + " addresses across " + fmt(p.domains) + " domains";
+      frac = p.total ? p.done / p.total : null;
+    }
+    const st = (j.progress && j.progress.statuses) || {};
+    const live = st.deliverable ? " · " + fmt(st.deliverable) + " deliverable so far" : "";
+    return '<div class="card"><h2>' + esc(j.name) + ' <span class="pill running">' + esc(j.phase) + "</span></h2>" +
+      '<p class="hint">' + esc(label) + esc(live) + "</p>" +
+      '<div class="bar"><i style="width:' + (frac === null ? 100 : Math.round(frac * 100)) + "%" +
+      (frac === null ? ";opacity:.35" : "") + '"></i></div></div>';
+  }
+
+  const s = j.stats || {}, st = s.statuses || {}, c = s.cost_model || {};
+  const total = s.addresses || 0;
+  const good = st.deliverable || 0, bad = st.undeliverable || 0;
+  const undetermined = total - good - bad;
+
+  const meaning = {
+    deliverable: "server accepted the recipient",
+    undeliverable: "server said no such mailbox",
+    accept_all: "domain accepts everything; SMTP cannot tell",
+    skipped: "provider policy makes probing uninformative",
+    blocked: "server refused us, not the recipient",
+    temporary: "greylisted or throttled",
+    unknown: "no usable answer",
+  };
+
+  const fr = (cls, name, v) =>
+    '<div class="fr ' + cls + '"><div>' + name + "</div>" +
+    '<div class="track"><i style="width:' + pct(v, total).toFixed(1) + '%"></i></div>' +
+    '<div class="val">' + fmt(v) + " · " + pct(v, total).toFixed(1) + "%</div></div>";
+
+  const dl = (key, label, primary) =>
+    (j.downloads || []).includes(key)
+      ? '<a class="' + (primary ? "primary" : "") + '" href="/api/jobs/' + j.id + "/download/" + key + '">' + label + "</a>"
+      : "";
+
+  return (
+    '<div class="card"><h2>' + esc(j.name) + ' <span class="pill done">done</span></h2>' +
+    '<p class="hint">' + fmt(total) + " addresses across " + fmt(s.domains) + " domains · " +
+      fmt(s.sessions) + " sessions · " + Math.round(j.elapsed) + "s</p>" +
+    '<div class="funnel">' +
+      fr("keep", "Deliverable", good) +
+      fr("drop", "Undeliverable", bad) +
+      fr("rev", "Undetermined", undetermined) +
+    "</div>" +
+    (s.catch_all_domains ? '<p class="note">' + fmt(s.catch_all_domains) +
+      " domains accept every recipient, so SMTP cannot verify them.</p>" : "") +
+    "</div>" +
+
+    '<div class="card"><h2>What is left to buy</h2>' +
+    '<div class="stats">' +
+      '<div class="stat"><div class="k">Before SMTP</div><div class="v">' + money(c.cost_without_smtp) + "</div></div>" +
+      '<div class="stat"><div class="k">Still undetermined</div><div class="v">' + money(c.cost_after_smtp) + "</div></div>" +
+      '<div class="stat"><div class="k">Saved</div><div class="v good">' + money(c.savings) + "</div></div>" +
+    "</div>" +
+    '<p class="note">Everything outside deliverable and undeliverable is <em>undetermined, not bad</em>. ' +
+    "Blocked and greylisted are facts about the connection; accept-all means the domain says yes to " +
+    "everyone. Those are the addresses still worth paying a vendor for.</p></div>" +
+
+    '<div class="card"><h2>Download</h2><div class="dl">' +
+      dl("deliverable", "deliverable.csv — mail these", true) +
+      dl("undeliverable", "undeliverable.csv — suppress") +
+      dl("undetermined", "undetermined.csv — send to vendor", true) +
+      dl("smtp_report", "smtp-report.md") + dl("smtp_report_json", "smtp-report.json") +
+    "</div></div>" +
+
+    '<div class="card"><h2>Outcomes</h2><div class="scroll"><table><tbody>' +
+      Object.entries(st).map(([k, v]) =>
+        "<tr><td><code>" + esc(k) + "</code></td><td class='num'>" + fmt(v) +
+        "</td><td style='color:var(--muted)'>" + esc(meaning[k] || "") + "</td></tr>").join("") +
+    "</tbody></table></div></div>"
+  );
+}
+
 function esc(s) {
   return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -322,7 +508,8 @@ async function refresh() {
 
   if (!selected && jobs.length) selected = jobs[0].id;
   const job = jobs.find((j) => j.id === selected);
-  $("detail").innerHTML = job ? render(job) : "";
+  fillSources(jobs);
+  $("detail").innerHTML = job ? (job.kind === "verify" ? renderVerify(job) : render(job)) : "";
   return jobs.some((j) => j.status === "running" || j.status === "queued");
 }
 

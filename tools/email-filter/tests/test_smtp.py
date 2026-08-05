@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fakemta import Behaviour, FakeMTA
+from fakemta import Behaviour, FakeMTA, ThreadedMTA
 
 from emailfilter import cli, smtp
 from emailfilter.domaincache import DomainCache, DomainRecord
@@ -450,43 +450,6 @@ class TestVerifyCache(unittest.TestCase):
         resumed.close()
 
 
-class _ThreadedMTA:
-    """Runs a FakeMTA on its own event loop in a background thread.
-
-    The CLI calls asyncio.run() internally, so the server cannot share its
-    loop.
-    """
-
-    def __init__(self, behaviour: Behaviour):
-        self.behaviour = behaviour
-        self.port = 0
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._thread: threading.Thread | None = None
-        self._mta: FakeMTA | None = None
-
-    def __enter__(self) -> "_ThreadedMTA":
-        ready = threading.Event()
-
-        def serve() -> None:
-            self._loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(self._loop)
-            self._mta = FakeMTA(self.behaviour)
-            self.port = self._loop.run_until_complete(self._mta.start())
-            ready.set()
-            self._loop.run_forever()
-
-        self._thread = threading.Thread(target=serve, daemon=True)
-        self._thread.start()
-        ready.wait(10)
-        return self
-
-    def __exit__(self, *exc_info) -> None:
-        if self._loop is not None:
-            self._loop.call_soon_threadsafe(self._loop.stop)
-        if self._thread is not None:
-            self._thread.join(timeout=5)
-
-
 class TestVerifyCLI(unittest.TestCase):
     """Drives the real command line end to end against a live fake server."""
 
@@ -510,7 +473,7 @@ class TestVerifyCLI(unittest.TestCase):
         domains.put_many([DomainRecord("acme.test", "mx_ok", "127.0.0.1", "NOERROR")])
         domains.close()
 
-        with _ThreadedMTA(behaviour) as mta:
+        with ThreadedMTA(behaviour) as mta:
             rc = cli.main([
                 "verify", str(source),
                 "-o", str(root / "smtp"),
@@ -562,7 +525,7 @@ class TestVerifyCLI(unittest.TestCase):
         domains.put_many([DomainRecord("acme.test", "mx_ok", "127.0.0.1")])
         domains.close()
 
-        with _ThreadedMTA(behaviour) as mta:
+        with ThreadedMTA(behaviour) as mta:
             rc = cli.main([
                 "verify", str(source), "-o", str(root / "smtp"),
                 "--helo", HELO, "--mail-from", SENDER,

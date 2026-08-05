@@ -11,6 +11,7 @@ point the run stops learning anything about anybody.
 from __future__ import annotations
 
 import asyncio
+import csv
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -383,8 +384,140 @@ async def preflight(domain_cache: DomainCache, config: VerifyConfig, domains: Se
 
 SMTP_OUTPUT_COLUMNS = ("ef_smtp_status", "ef_smtp_code", "ef_smtp_detail")
 
-# Which output file each outcome lands in.
+# Which output file each outcome lands in. Everything absent from this map is
+# undetermined, which is the honest home for catch-all, blocked and greylisted.
 BUCKET_FOR_STATUS = {
     SMTP_DELIVERABLE: "deliverable",
     SMTP_UNDELIVERABLE: "undeliverable",
 }
+
+
+def iter_csv_addresses(path, delimiter: str, index: int, has_header: bool):
+    """Yield ``(row, normalised_email, domain)`` for each data row."""
+    from . import syntax as syntax_mod
+    from .pipeline import open_text
+
+    with open_text(path) as handle:
+        reader = csv.reader(handle, delimiter=delimiter)
+        if has_header:
+            next(reader, None)
+        for row in reader:
+            raw = row[index] if index < len(row) else ""
+            result = syntax_mod.validate(raw)
+            yield row, (result.email if result.ok else ""), (
+                result.domain if result.ok else ""
+            )
+
+
+def resolve_missing_mx(
+    verify_cache: VerifyCache,
+    domain_cache: DomainCache,
+    config: VerifyConfig,
+    *,
+    dns_kwargs: dict | None = None,
+) -> int:
+    """Resolve mail exchangers for any queued domain we do not know yet."""
+    from .resolve import resolve_domains_sync
+
+    pending = verify_cache.pending_domains(config.max_attempts)
+    known = domain_cache.fresh_statuses()
+    missing = [domain for domain, _ in pending if domain not in known]
+    if missing:
+        resolve_domains_sync(missing, domain_cache, **(dns_kwargs or {}))
+    return len(missing)
+
+
+def run_rounds(
+    verify_cache: VerifyCache,
+    domain_cache: DomainCache,
+    config: VerifyConfig,
+    *,
+    rounds: int = 2,
+    retry_after: int = 900,
+    progress: Callable[[VerifyStats], None] | None = None,
+    on_phase: Callable[[str, dict], None] | None = None,
+    sleeper: Callable[[float], None] = time.sleep,
+) -> VerifyStats:
+    """Work the queue over several rounds, pausing for greylisting to clear.
+
+    ``sleeper`` is injectable so tests can exercise the round logic without
+    waiting a quarter of an hour for it.
+    """
+    total = VerifyStats()
+
+    for round_number in range(1, max(rounds, 1) + 1):
+        if round_number > 1:
+            if not verify_cache.pending_domains(config.max_attempts):
+                break
+            # Retrying immediately just collects the same 4xx again;
+            # greylisting clears on a timescale of minutes.
+            if on_phase:
+                on_phase("waiting", {"round": round_number, "seconds": retry_after})
+            sleeper(retry_after)
+
+        if on_phase:
+            on_phase("probing", {"round": round_number})
+
+        stats = run_verification_sync(
+            verify_cache, domain_cache, config, progress=progress
+        )
+        if stats.addresses_done == 0:
+            break
+        total.domains_done += stats.domains_done
+        total.sessions_opened += stats.sessions_opened
+        total.catch_all_domains += stats.catch_all_domains
+        total.seconds += stats.seconds
+
+    # Final counts come from the store rather than the per-round tallies, so
+    # an address retried across rounds is counted once.
+    total.statuses = verify_cache.status_counts()
+    total.addresses_done = sum(total.statuses.values())
+    return total
+
+
+def write_outputs(
+    input_path,
+    output_dir,
+    delimiter: str,
+    index: int,
+    has_header: bool,
+    header: list,
+    cache: VerifyCache,
+) -> dict:
+    """Split the input into deliverable / undeliverable / undetermined."""
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    statuses = cache.statuses()
+
+    paths = {
+        "deliverable": output_dir / "deliverable.csv",
+        "undeliverable": output_dir / "undeliverable.csv",
+        "undetermined": output_dir / "undetermined.csv",
+    }
+    handles: dict = {}
+    writers: dict = {}
+    for name, path in paths.items():
+        handle = open(path, "w", encoding="utf-8", newline="")
+        handles[name] = handle
+        writer = csv.writer(handle)
+        writer.writerow(list(header) + list(SMTP_OUTPUT_COLUMNS))
+        writers[name] = writer
+
+    try:
+        for row, email, _domain in iter_csv_addresses(
+            input_path, delimiter, index, has_header
+        ):
+            status = statuses.get(email, "unknown") if email else "unknown"
+            record = cache.get(email) if email else None
+            bucket = BUCKET_FOR_STATUS.get(status, "undetermined")
+            padded = list(row)
+            if len(padded) < len(header):
+                padded += [""] * (len(header) - len(padded))
+            writers[bucket].writerow(
+                padded
+                + [status, record.code if record else 0, record.text if record else ""]
+            )
+    finally:
+        for handle in handles.values():
+            handle.close()
+    return paths

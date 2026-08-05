@@ -14,8 +14,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from fakemta import Behaviour, ThreadedMTA
+
 from emailfilter import cli
+from emailfilter.domaincache import DomainCache, DomainRecord
 from emailfilter.web import MAX_UPLOAD_BYTES, parse_multipart, serve
+
+behaviour_port = 0
 
 SAMPLE = (
     "first_name,email\n"
@@ -312,6 +319,176 @@ class TestWebAPI(_WebHarness):
         self.assertTrue(
             phases & {"scan", "write"}, f"no intermediate phase seen: {phases}"
         )
+
+
+class TestVerifyJobs(_WebHarness):
+    """Stage two, driven through the same HTTP API as stage one."""
+
+    def _seed_domains(self, *domains: str) -> None:
+        cache = DomainCache(self.root / "cache.sqlite")
+        cache.put_many(
+            [DomainRecord(d, "mx_ok", "127.0.0.1", "NOERROR") for d in domains]
+        )
+        cache.close()
+
+    def _filter_then_verify(self, server, behaviour, options=None):
+        """Run a filter job, then chain an SMTP job onto its output."""
+        _, created = server.post_json(
+            "/api/jobs", {"path": str(self.source), "options": {"skip_dns": True}}
+        )
+        source = server.wait_for(created["id"])
+        self.assertEqual(source["status"], "done", source.get("error"))
+
+        payload = {
+            "kind": "verify",
+            "source_job": source["id"],
+            "options": {
+                "helo": "probe.test",
+                "mail_from": "probe@probe.test",
+                "port": behaviour_port,
+                "probe_delay": 0,
+                "rounds": 1,
+                "skip_preflight": True,
+                **(options or {}),
+            },
+        }
+        return source, server.post_json("/api/jobs", payload)
+
+    def test_chained_smtp_run_splits_mailboxes(self):
+        global behaviour_port
+        # gmail.com and yahoo.com survive stage one; point them at the fake.
+        self._seed_domains("gmail.com", "yahoo.com")
+        behaviour = Behaviour(valid={"jane@gmail.com"})
+
+        with ThreadedMTA(behaviour) as mta:
+            behaviour_port = mta.port
+            with _LiveServer(self.root) as server:
+                source, (status, created) = self._filter_then_verify(server, behaviour)
+                self.assertEqual(status, 201, created)
+                job = server.wait_for(created["id"], timeout=90)
+
+                self.assertEqual(job["status"], "done", job.get("error"))
+                self.assertEqual(job["kind"], "verify")
+                self.assertEqual(job["source_job"], source["id"])
+
+                statuses = job["stats"]["statuses"]
+                self.assertEqual(statuses.get("deliverable"), 1)
+                self.assertEqual(statuses.get("undeliverable"), 1)
+
+                code, body = server.get(
+                    f"/api/jobs/{job['id']}/download/deliverable"
+                )
+                self.assertEqual(code, 200)
+                self.assertIn(b"jane@gmail.com", body)
+                self.assertIn(b"ef_smtp_status", body)
+
+                _, undeliverable = server.get(
+                    f"/api/jobs/{job['id']}/download/undeliverable"
+                )
+                self.assertIn(b"sue@yahoo.com", undeliverable)
+
+        self.assertFalse(behaviour.saw_data, "must never send a message")
+
+    def test_catch_all_domain_yields_nothing_deliverable(self):
+        global behaviour_port
+        self._seed_domains("gmail.com", "yahoo.com")
+        behaviour = Behaviour(accept_all=True)
+
+        with ThreadedMTA(behaviour) as mta:
+            behaviour_port = mta.port
+            with _LiveServer(self.root) as server:
+                _, (_, created) = self._filter_then_verify(server, behaviour)
+                job = server.wait_for(created["id"], timeout=90)
+                self.assertEqual(job["status"], "done", job.get("error"))
+                statuses = job["stats"]["statuses"]
+                self.assertNotIn("deliverable", statuses)
+                self.assertGreater(statuses.get("accept_all", 0), 0)
+                self.assertGreater(job["stats"]["catch_all_domains"], 0)
+
+    def test_identity_is_required(self):
+        with _LiveServer(self.root) as server:
+            status, data = server.post_json(
+                "/api/jobs", {"kind": "verify", "path": str(self.source),
+                              "options": {"mail_from": "p@probe.test"}}
+            )
+            self.assertEqual(status, 400)
+            self.assertIn("HELO", data["error"])
+
+            status, data = server.post_json(
+                "/api/jobs", {"kind": "verify", "path": str(self.source),
+                              "options": {"helo": "probe.test"}}
+            )
+            self.assertEqual(status, 400)
+            self.assertIn("MAIL FROM", data["error"])
+
+    def test_source_must_exist_and_be_finished(self):
+        with _LiveServer(self.root) as server:
+            opts = {"helo": "probe.test", "mail_from": "p@probe.test"}
+            status, data = server.post_json(
+                "/api/jobs", {"kind": "verify", "source_job": "nope", "options": opts}
+            )
+            self.assertEqual(status, 400)
+            self.assertIn("no such source run", data["error"])
+
+            status, data = server.post_json(
+                "/api/jobs", {"kind": "verify", "options": opts}
+            )
+            self.assertEqual(status, 400)
+            self.assertIn("completed run", data["error"])
+
+    def test_preflight_failure_explains_port_25(self):
+        self._seed_domains("gmail.com", "yahoo.com")
+        with _LiveServer(self.root) as server:
+            _, created = server.post_json(
+                "/api/jobs", {"path": str(self.source), "options": {"skip_dns": True}}
+            )
+            source = server.wait_for(created["id"])
+            # Port 9 discards; nothing will answer an SMTP banner there.
+            _, verify_job = server.post_json(
+                "/api/jobs",
+                {
+                    "kind": "verify",
+                    "source_job": source["id"],
+                    "options": {
+                        "helo": "probe.test", "mail_from": "p@probe.test",
+                        "port": 9, "rounds": 1, "probe_delay": 0,
+                    },
+                },
+            )
+            job = server.wait_for(verify_job["id"], timeout=120)
+
+        self.assertEqual(job["status"], "error")
+        self.assertIn("port 25", job["error"])
+
+    def test_results_are_not_reprobed_on_a_second_run(self):
+        global behaviour_port
+        self._seed_domains("gmail.com", "yahoo.com")
+        behaviour = Behaviour(valid={"jane@gmail.com"})
+
+        with ThreadedMTA(behaviour) as mta:
+            behaviour_port = mta.port
+            with _LiveServer(self.root) as server:
+                source, (_, first) = self._filter_then_verify(server, behaviour)
+                server.wait_for(first["id"], timeout=90)
+                after_first = len(behaviour.rcpt_log)
+
+                _, second = server.post_json(
+                    "/api/jobs",
+                    {
+                        "kind": "verify",
+                        "source_job": source["id"],
+                        "options": {
+                            "helo": "probe.test", "mail_from": "probe@probe.test",
+                            "port": mta.port, "probe_delay": 0, "rounds": 1,
+                            "skip_preflight": True,
+                        },
+                    },
+                )
+                job = server.wait_for(second["id"], timeout=90)
+
+        self.assertEqual(job["status"], "done", job.get("error"))
+        # Definitive answers are cached, so the second run probes nobody again.
+        self.assertEqual(len(behaviour.rcpt_log), after_first)
 
 
 class TestServeCLI(unittest.TestCase):

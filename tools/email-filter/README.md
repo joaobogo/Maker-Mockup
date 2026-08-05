@@ -58,7 +58,7 @@ What stage two still cannot answer, and says so rather than guessing:
 ```bash
 cd tools/email-filter
 
-# The interface: pick a list, watch it run, download the buckets
+# The interface: run both stages, watch progress, download results
 python3 -m emailfilter serve
 # → http://localhost:8000
 
@@ -115,17 +115,27 @@ with three more columns appended: `ef_smtp_status`, `ef_smtp_code`,
 
 ## The web interface
 
-`python3 -m emailfilter serve` puts a browser front end on stage one, which is
-the difference between a tool that runs a list and a tool you can hand to
-someone. Point it at a CSV, preview the header to confirm the right column was
-found, set the policy with checkboxes, and watch the funnel fill in with live
-row and domain counts. When it finishes you get the funnel, the cost model, the
-domain breakdown, and download links for each bucket.
+`python3 -m emailfilter serve` puts a browser front end on **both stages**,
+which is the difference between a tool that runs a list and a tool you can hand
+to someone.
 
-Two ways in: a **server path**, which is what you want for anything large, and
-an **upload** capped at 256 MB for convenience. Uploading a 700 MB list through
-a browser form takes longer than filtering it does, so the path input is the
-default tab.
+**Stage one:** point it at a CSV, preview the header to confirm the right
+column was found, set the policy with checkboxes, and watch the funnel fill in
+with live row and domain counts. When it finishes you get the funnel, the cost
+model, the domain breakdown, and a download link for each bucket.
+
+**Stage two chains off it.** Pick a finished filter run from the dropdown, give
+it a HELO hostname and a MAIL FROM address, and start the SMTP run. Progress
+reports addresses probed against domains covered, and the greylisting pause
+between rounds shows a live countdown rather than a stalled progress bar. The
+results split into deliverable, undeliverable and undetermined, with the
+outcome breakdown spelled out in plain language — `accept_all` reads as "domain
+accepts everything; SMTP cannot tell", not as a status code to go look up.
+
+Two ways in for stage one: a **server path**, which is what you want for
+anything large, and an **upload** capped at 256 MB for convenience. Uploading a
+700 MB list through a browser form takes longer than filtering it does, so the
+path input is the default tab.
 
 **It binds to localhost and has no authentication.** It will read any CSV path
 the machine can see, which is exactly right when it is your machine and a
@@ -134,11 +144,14 @@ non-loopback address is refused unless you pass `--allow-remote`, and that
 prints a warning. Do not put this on a public interface.
 
 Runs are stored under `--workdir` (default `runs/`), one directory per job, so
-results survive a restart even though the job list itself is in memory.
+results survive a restart even though the job list itself is in memory. The
+SMTP result store is shared across runs in the same workdir, so an address that
+already gave a definitive answer is never probed twice — starting the same run
+again costs nothing and only picks up what was left undetermined.
 
-The SMTP stage stays on the command line. It runs for hours or days, needs
-`--helo`/`--mail-from` decided deliberately, and is not something to start by
-clicking a button.
+The preflight check runs before any probing and fails the job immediately with
+an explanation if port 25 is unreachable, rather than letting it grind for
+hours and report everything as undetermined.
 
 ---
 
@@ -351,7 +364,7 @@ undetermined costs one vendor credit.
 ## Command reference
 
 ```
-emailfilter serve                    local web interface for stage one
+emailfilter serve                    web interface for both stages
 emailfilter filter INPUT -o DIR      stage one: parse, dedupe, check domains
 emailfilter verify INPUT -o DIR      stage two: probe mailboxes over SMTP
 emailfilter check EMAIL...           explain the verdict for single addresses
@@ -385,7 +398,7 @@ cd tools/email-filter
 python3 -m unittest discover -s tests -v
 ```
 
-113 tests, no dependencies, no network access required and no live mail servers
+119 tests, no dependencies, no network access required and no live mail servers
 touched. The DNS layer is exercised against synthesised wire-format packets;
 the SMTP layer runs against `tests/fakemta.py`, a scriptable local server that
 reproduces the ways real mail exchangers misbehave — greylisting, mid-session

@@ -27,12 +27,13 @@ from .report import write_reports, write_smtp_reports
 from .resolve import STATUS_UNKNOWN, resolve_domains_sync
 from .scoring import Policy, score_address
 from .verify import (
-    BUCKET_FOR_STATUS,
-    SMTP_OUTPUT_COLUMNS,
     VerifyConfig,
     VerifyStats,
+    iter_csv_addresses,
     preflight,
-    run_verification_sync,
+    resolve_missing_mx,
+    run_rounds,
+    write_outputs,
 )
 from .verifycache import VerifyCache
 
@@ -280,20 +281,6 @@ def cmd_domains(args: argparse.Namespace) -> int:
     return 0
 
 
-def _iter_input_emails(path: Path, delimiter: str, index: int, has_header: bool):
-    """Yield (row, normalised_email, domain) for each data row."""
-    with open_text(path) as handle:
-        reader = csv.reader(handle, delimiter=delimiter)
-        if has_header:
-            next(reader, None)
-        for row in reader:
-            raw = row[index] if index < len(row) else ""
-            result = syntax_mod.validate(raw)
-            yield row, (result.email if result.ok else ""), (
-                result.domain if result.ok else ""
-            )
-
-
 def cmd_verify(args: argparse.Namespace) -> int:
     """Probe the remaining addresses over SMTP."""
     input_path = Path(args.input)
@@ -331,33 +318,36 @@ def cmd_verify(args: argparse.Namespace) -> int:
     domain_cache = DomainCache(Path(args.cache))
     verify_cache = VerifyCache(Path(args.verify_cache))
     try:
-        pairs = (
+        added = verify_cache.enqueue(
             (email, domain)
-            for _, email, domain in _iter_input_emails(
+            for _row, email, domain in iter_csv_addresses(
                 input_path, delimiter, index, not args.no_header
             )
             if email
         )
-        added = verify_cache.enqueue(pairs)
-        print(f"queued {added:,} new addresses ({len(verify_cache):,} total)", file=sys.stderr)
+        print(
+            f"queued {added:,} new addresses ({len(verify_cache):,} total)",
+            file=sys.stderr,
+        )
 
-        # Anything without a cached mail exchanger has to be resolved before
-        # it can be probed.
-        pending = verify_cache.pending_domains(config.max_attempts)
-        known = domain_cache.fresh_statuses()
-        missing = [d for d, _ in pending if d not in known]
+        missing = resolve_missing_mx(
+            verify_cache,
+            domain_cache,
+            config,
+            dns_kwargs={
+                "concurrency": args.concurrency,
+                "resolvers": tuple(
+                    r.strip() for r in args.resolvers.split(",") if r.strip()
+                ),
+                "timeout": args.dns_timeout,
+                "attempts": args.dns_attempts,
+                "qps": args.qps,
+            },
+        )
         if missing:
-            print(f"resolving MX for {len(missing):,} domains", file=sys.stderr)
-            resolve_domains_sync(
-                missing,
-                domain_cache,
-                concurrency=args.concurrency,
-                resolvers=tuple(r.strip() for r in args.resolvers.split(",") if r.strip()),
-                timeout=args.dns_timeout,
-                attempts=args.dns_attempts,
-                qps=args.qps,
-            )
+            print(f"resolved MX for {missing:,} domains", file=sys.stderr)
 
+        pending = verify_cache.pending_domains(config.max_attempts)
         if not args.skip_preflight and pending:
             problem = asyncio.run(
                 preflight(domain_cache, config, [d for d, _ in pending])
@@ -368,44 +358,33 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print("preflight ok: port 25 reachable", file=sys.stderr)
 
         def progress(stats: VerifyStats) -> None:
-            done = stats.addresses_done
-            live = stats.statuses.get("deliverable", 0)
             print(
-                f"  smtp: {done:,} probed across {stats.domains_done:,} domains "
-                f"· {live:,} deliverable",
+                f"  smtp: {stats.addresses_done:,} probed across "
+                f"{stats.domains_done:,} domains · "
+                f"{stats.statuses.get('deliverable', 0):,} deliverable",
                 file=sys.stderr,
                 flush=True,
             )
 
-        total = VerifyStats()
-        for round_number in range(1, args.rounds + 1):
-            if round_number > 1:
-                # Greylisting clears on a timescale of minutes, so an
-                # immediate retry just collects the same 4xx again.
+        def on_phase(phase: str, info: dict) -> None:
+            if phase == "waiting":
                 print(
-                    f"waiting {args.retry_after}s before round {round_number} "
+                    f"waiting {info['seconds']}s before round {info['round']} "
                     "(greylisting needs time to clear)",
                     file=sys.stderr,
                 )
-                time.sleep(args.retry_after)
 
-            stats = run_verification_sync(
-                verify_cache, domain_cache, config, progress=progress
-            )
-            if stats.addresses_done == 0:
-                break
-            total.domains_done += stats.domains_done
-            total.addresses_done += stats.addresses_done
-            total.sessions_opened += stats.sessions_opened
-            total.catch_all_domains += stats.catch_all_domains
-            total.seconds += stats.seconds
+        total = run_rounds(
+            verify_cache,
+            domain_cache,
+            config,
+            rounds=args.rounds,
+            retry_after=args.retry_after,
+            progress=progress,
+            on_phase=on_phase,
+        )
 
-        # Final counts come from the store, not the round tallies, so an
-        # address retried across rounds is counted once.
-        total.statuses = verify_cache.status_counts()
-        total.addresses_done = sum(total.statuses.values())
-
-        paths = _write_verify_outputs(
+        paths = write_outputs(
             input_path, output_dir, delimiter, index, not args.no_header,
             header, verify_cache,
         )
@@ -421,52 +400,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
     print(f"  report         {md_path}", file=sys.stderr)
     print(f"  report         {json_path}", file=sys.stderr)
     return 0
-
-
-def _write_verify_outputs(
-    input_path: Path,
-    output_dir: Path,
-    delimiter: str,
-    index: int,
-    has_header: bool,
-    header: list[str],
-    cache: VerifyCache,
-) -> dict[str, Path]:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    statuses = cache.statuses()
-
-    paths = {
-        "deliverable": output_dir / "deliverable.csv",
-        "undeliverable": output_dir / "undeliverable.csv",
-        "undetermined": output_dir / "undetermined.csv",
-    }
-    handles = {}
-    writers = {}
-    for name, path in paths.items():
-        handle = open(path, "w", encoding="utf-8", newline="")
-        handles[name] = handle
-        writer = csv.writer(handle)
-        writer.writerow(list(header) + list(SMTP_OUTPUT_COLUMNS))
-        writers[name] = writer
-
-    try:
-        for row, email, _domain in _iter_input_emails(
-            input_path, delimiter, index, has_header
-        ):
-            status = statuses.get(email, "unknown") if email else "unknown"
-            record = cache.get(email) if email else None
-            bucket = BUCKET_FOR_STATUS.get(status, "undetermined")
-            padded = list(row)
-            if len(padded) < len(header):
-                padded += [""] * (len(header) - len(padded))
-            writers[bucket].writerow(
-                padded
-                + [status, record.code if record else 0, record.text if record else ""]
-            )
-    finally:
-        for handle in handles.values():
-            handle.close()
-    return paths
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -491,7 +424,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         verbose=args.verbose,
     )
     shown = "localhost" if args.host in ("127.0.0.1", "::1") else args.host
-    print(f"emailfilter ui  →  http://{shown}:{args.port}", file=sys.stderr)
+    print(f"emailfilter ui  \u2192  http://{shown}:{args.port}", file=sys.stderr)
     print(f"runs stored in  {Path(args.workdir).resolve()}", file=sys.stderr)
     if args.allow_remote:
         print(
