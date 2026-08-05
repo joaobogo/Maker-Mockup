@@ -1,0 +1,19 @@
+# Mail exchangers where RCPT probing tells you nothing useful.
+#
+# Some large providers accept every recipient at RCPT time and decide later,
+# so a 250 from them is not evidence the mailbox exists. Probing them wastes
+# hours, produces false "valid" verdicts, and earns the connecting IP a
+# reputation hit for no return. Addresses at these domains are reported as
+# "skipped" and passed through to paid verification, which is the honest
+# answer.
+#
+# Matched as a substring against each MX hostname, lowercased.
+# One pattern per line, '#' starts a comment.
+
+# Yahoo and AOL: accept-all at RCPT, and aggressive about blocking probers.
+yahoodns.net
+yahoo.com
+aol.com
+
+# Add your own as you learn them. Good candidates are any MX where the
+# deliverable rate comes back suspiciously close to 100%.

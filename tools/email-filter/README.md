@@ -1,7 +1,9 @@
 # emailfilter
 
-A prefilter for bulk email lists. It removes what is *provably* undeliverable
-before a paid verification vendor ever sees it, and scores what is left.
+Bulk email list verification in two stages. Stage one removes what is
+*provably* undeliverable using parsing and DNS. Stage two asks the receiving
+mail servers directly, over SMTP, which of the survivors actually have
+mailboxes.
 
 Built for the case where you have millions of addresses, a vendor quote priced
 per address, and a strong suspicion that a large share of the list is junk you
@@ -9,11 +11,22 @@ would be paying to be told is junk.
 
 Pure standard library. No pip install, no services, no API keys.
 
+```
+leads.csv ──► filter ──► verify.csv ──► verify ──► deliverable.csv
+              (DNS)      rejected.csv   (SMTP)     undeliverable.csv
+                         review.csv                undetermined.csv ──► vendor
+```
+
+Stage one is cheap, fast and needs nothing but a network connection. Stage two
+is slow, needs outbound port 25 and a reputable IP, and is the part most people
+should still consider buying. Run stage one always; run stage two when the
+volume justifies owning the infrastructure.
+
 ---
 
 ## What it decides, and what it refuses to decide
 
-The pipeline answers questions that DNS and parsing can answer definitively:
+**Stage one** answers what parsing and DNS can answer definitively:
 
 - Is this a syntactically valid address at all?
 - Is it a duplicate of one we already kept?
@@ -23,14 +36,20 @@ The pipeline answers questions that DNS and parsing can answer definitively:
 - Is it a throwaway-mailbox provider, a role alias, or a one-character slip
   off a major consumer domain?
 
-It does **not** decide whether a specific mailbox exists. That requires an SMTP
-conversation with the receiving server, which needs warmed IPs, per-provider
-retry handling and a tolerance for being blocklisted while you learn. That is
-the part worth paying a vendor for, and this tool exists to make sure you only
-pay for the addresses where the question is still open.
+**Stage two** answers the only remaining question worth money: does this
+specific mailbox exist? It opens a normal SMTP session and stops at `RCPT TO`.
 
-An address in `verify.csv` has valid syntax and a domain that can receive mail.
-That is a filter, not a deliverability guarantee.
+Neither stage sends mail. The SMTP client has no `DATA` command in it, and a
+test asserts the server never sees one.
+
+What stage two still cannot answer, and says so rather than guessing:
+
+- **Catch-all domains** accept every recipient and decide later. Each domain
+  gets a random-address control probe first; if that is accepted, every address
+  there is reported `accept_all` rather than `deliverable`.
+- **Servers that refuse us** — throttling, greylisting, blocking the connecting
+  IP — are telling us about our connection, not about the mailbox. Those
+  outcomes never become `undeliverable`.
 
 ---
 
@@ -42,10 +61,15 @@ cd tools/email-filter
 # See what it makes of a few addresses
 python3 -m emailfilter check jane@gmail.com bob@gmial.com x@mailinator.com
 
-# Filter a list
+# Stage one: parse, dedupe, check domains
 python3 -m emailfilter filter leads.csv -o out/
 
-# Try it without touching the network first
+# Stage two: ask the mail servers (needs outbound port 25)
+python3 -m emailfilter verify out/verify.csv -o out/smtp/ \
+    --helo mail.yourdomain.com \
+    --mail-from probe@yourdomain.com
+
+# Try stage one without touching the network first
 python3 -m emailfilter filter leads.csv -o out/ --skip-dns
 ```
 
@@ -70,6 +94,63 @@ ef_flags              disposable | free | role | typo->gmail.com
 ef_domain_status      mx_ok | a_fallback | nxdomain | null_mx | no_mail | unknown
 ef_suggested_domain   correction, when one was found
 ```
+
+Stage two writes to `out/smtp/`:
+
+| File | Contents |
+| --- | --- |
+| `deliverable.csv` | The server accepted the recipient. Mail these. |
+| `undeliverable.csv` | The server said no such mailbox. Suppress these. |
+| `undetermined.csv` | **Send this to the vendor.** Catch-all, blocked, greylisted. |
+| `smtp-report.md` / `.json` | Outcomes and what is left to buy. |
+
+with three more columns appended: `ef_smtp_status`, `ef_smtp_code`,
+`ef_smtp_detail`.
+
+---
+
+## Running the SMTP stage
+
+This is the part with operational prerequisites, and they are not optional:
+
+- **Outbound port 25.** Most cloud providers block it by default and will
+  unblock on request; residential ISPs almost never will. The tool runs a
+  preflight connection before starting and refuses to burn hours discovering
+  this at the end.
+- **Forward and reverse DNS that match.** `--helo` must be a hostname that
+  resolves to the connecting IP, and that IP must reverse-resolve back to it.
+  Well-run mail servers reject probes that fail this, which means the answers
+  worth having are exactly the ones you lose.
+- **A sender domain you control.** `--mail-from` is checked against SPF by
+  some receivers.
+
+There are no defaults for `--helo` and `--mail-from` on purpose. A plausible
+fake gets you rejected by the servers whose answers you wanted.
+
+```bash
+python3 -m emailfilter verify out/verify.csv -o out/smtp/ \
+    --helo mail.yourdomain.com \
+    --mail-from probe@yourdomain.com \
+    --domain-concurrency 20 \
+    --probe-delay 0.4 \
+    --rounds 2
+```
+
+**Pacing is the whole game.** Defaults are one session per domain at a time,
+20 domains in parallel, 0.4s between recipients, reconnecting every 50. A
+receiving server reads that very differently from a thousand parallel
+connections, and the difference is whether your IP still works tomorrow.
+Turning these up does not make the run faster in any way that matters; it
+makes it stop learning anything.
+
+**Greylisting needs a second pass.** Many servers return a 4xx to any sender
+they have not seen before and expect a retry minutes later. `--rounds 2` with
+`--retry-after 900` handles it. Round two only revisits addresses that came
+back undetermined.
+
+The queue lives in SQLite (`--verify-cache`), so a run that dies at hour three
+resumes where it stopped, and addresses that already gave a definitive answer
+are never re-probed.
 
 ---
 
@@ -114,6 +195,23 @@ mysterious, they were our own dropped packets.
 Practical planning number: a 10M-address list typically holds a few hundred
 thousand distinct domains. At ~50/sec that is **3-4 hours**, once. The cache
 makes every later run against overlapping data effectively free.
+
+### SMTP throughput
+
+This one is set by your pacing, not by your hardware, and the ceiling is
+arithmetic: `--domain-concurrency 20` with `--probe-delay 0.4` allows at most
+**50 addresses/sec**, and real servers are slower than the floor the delay
+sets. Plan on **1-2M addresses per day** in practice.
+
+That is the honest reason a vendor still makes sense for a one-off batch. Ten
+million addresses is a week of probing you have to babysit; the vendor has
+already done the IP warmup. Where owning this pays off is the second batch and
+every batch after, when the marginal cost is a server instead of a five-figure
+invoice.
+
+These numbers are derived from the configured pacing, not measured against
+live mail servers — this sandbox has no outbound port 25, so the SMTP layer
+was validated against a scriptable local server rather than the internet.
 
 ---
 
@@ -207,12 +305,21 @@ The same principle drives the rest of the pipeline: probable typos go to
 registered domain with working MX and rewriting someone's address on a guess is
 not a prefilter's job.
 
+Stage two applies the identical rule at a different layer. A `550` is only read
+as "no such mailbox" when the enhanced status code or the reply text actually
+says so; a `550` mentioning blocklists, reputation or rate limits is recorded
+as `blocked`, and a bare `550` with nothing to go on is *not guessed at*. The
+asymmetry is deliberate: wrongly marking a live mailbox dead deletes a real
+customer and is invisible afterwards, while wrongly marking a dead one
+undetermined costs one vendor credit.
+
 ---
 
 ## Command reference
 
 ```
-emailfilter filter INPUT -o DIR      run the pipeline over a CSV
+emailfilter filter INPUT -o DIR      stage one: parse, dedupe, check domains
+emailfilter verify INPUT -o DIR      stage two: probe mailboxes over SMTP
 emailfilter check EMAIL...           explain the verdict for single addresses
 emailfilter domains FILE             resolve a newline-delimited domain list
 emailfilter sample -n N -o FILE      generate a synthetic list for testing
@@ -236,11 +343,18 @@ cd tools/email-filter
 python3 -m unittest discover -s tests -v
 ```
 
-56 tests, no dependencies, no network access required — the DNS layer is
-exercised against synthesised wire-format packets, and the end-to-end pipeline
-tests run with `--skip-dns`.
+91 tests, no dependencies, no network access required and no live mail servers
+touched. The DNS layer is exercised against synthesised wire-format packets;
+the SMTP layer runs against `tests/fakemta.py`, a scriptable local server that
+reproduces the ways real mail exchangers misbehave — greylisting, mid-session
+disconnects, catch-all acceptance, blocking the connecting IP — so each
+behaviour gets a deterministic test instead of a live experiment on somebody
+else's infrastructure.
 
-The suite covers the two concurrency bugs that were found and fixed during
+Two of those tests assert the client never sends `DATA`: one at the session
+level, one driving the full CLI.
+
+The suite also covers the two concurrency bugs that were found and fixed during
 development, both of which corrupted results rather than crashing:
 
 - A DNS reply arriving after its query timed out could be delivered to an

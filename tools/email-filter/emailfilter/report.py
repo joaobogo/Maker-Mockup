@@ -203,6 +203,115 @@ def build_markdown(stats: RunStats, policy: Policy, price_per_email: float) -> s
     return "\n".join(lines)
 
 
+def smtp_cost_model(stats, price_per_email: float) -> dict:
+    """What is left to buy after SMTP has answered what it can."""
+    total = stats.addresses_done
+    resolved = stats.statuses.get("deliverable", 0) + stats.statuses.get(
+        "undeliverable", 0
+    )
+    undetermined = total - resolved
+    return {
+        "addresses_probed": total,
+        "answered_by_smtp": resolved,
+        "still_undetermined": undetermined,
+        "cost_without_smtp": total * price_per_email,
+        "cost_after_smtp": undetermined * price_per_email,
+        "savings": (total - undetermined) * price_per_email,
+    }
+
+
+def build_smtp_markdown(stats, price_per_email: float) -> str:
+    total = stats.addresses_done
+    costs = smtp_cost_model(stats, price_per_email)
+    lines: list[str] = []
+
+    lines.append("# SMTP verification report")
+    lines.append("")
+    lines.append(
+        f"Probed **{total:,} addresses** across **{stats.domains_done:,} domains** "
+        f"in **{_duration(stats.seconds)}**, over {stats.sessions_opened:,} sessions."
+    )
+    lines.append("")
+
+    lines.append("## Outcomes")
+    lines.append("")
+    lines.append("| Status | Addresses | Share | Meaning |")
+    lines.append("| --- | ---: | ---: | --- |")
+    meanings = {
+        "deliverable": "server accepted the recipient",
+        "undeliverable": "server said no such mailbox",
+        "accept_all": "domain accepts everything; SMTP cannot tell",
+        "skipped": "provider policy makes probing uninformative",
+        "blocked": "server refused us, not the recipient",
+        "temporary": "greylisted or throttled; retry later",
+        "unknown": "no usable answer",
+    }
+    for status, count in stats.statuses.most_common():
+        lines.append(
+            f"| `{status}` | {count:,} | {_pct(count, total):.1f}% | "
+            f"{meanings.get(status, '')} |"
+        )
+    lines.append("")
+    if stats.catch_all_domains:
+        lines.append(
+            f"{stats.catch_all_domains:,} domains were catch-all and could not be "
+            "verified by SMTP at all."
+        )
+        lines.append("")
+
+    lines.append("## What is left to buy")
+    lines.append("")
+    lines.append(f"At {_money(price_per_email)} per verified address:")
+    lines.append("")
+    lines.append("| | Addresses | Cost |")
+    lines.append("| --- | ---: | ---: |")
+    lines.append(
+        f"| Before SMTP | {total:,} | {_money(costs['cost_without_smtp'])} |"
+    )
+    lines.append(
+        f"| Still undetermined after SMTP | {costs['still_undetermined']:,} | "
+        f"{_money(costs['cost_after_smtp'])} |"
+    )
+    lines.append(f"| **Saved** | | **{_money(costs['savings'])}** |")
+    lines.append("")
+
+    lines.append("## Reading these results")
+    lines.append("")
+    lines.append(
+        "`deliverable` means the receiving server accepted the recipient in a "
+        "live SMTP session, on a domain that was first confirmed to reject a "
+        "random address. That is the strongest signal available short of "
+        "sending mail."
+    )
+    lines.append("")
+    lines.append(
+        "Everything outside `deliverable` and `undeliverable` is undetermined, "
+        "not bad. `blocked` and `temporary` are facts about the connection, not "
+        "about the mailbox, and `accept_all` means the domain answers yes to "
+        "everyone. Those are the addresses still worth paying a vendor for."
+    )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_smtp_reports(output_dir: Path, stats, price_per_email: float) -> tuple[Path, Path]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    json_path = output_dir / "smtp-report.json"
+    md_path = output_dir / "smtp-report.md"
+    payload = {
+        "domains": stats.domains_done,
+        "addresses": stats.addresses_done,
+        "sessions": stats.sessions_opened,
+        "catch_all_domains": stats.catch_all_domains,
+        "statuses": dict(stats.statuses.most_common()),
+        "seconds": round(stats.seconds, 2),
+        "cost_model": smtp_cost_model(stats, price_per_email),
+    }
+    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    md_path.write_text(build_smtp_markdown(stats, price_per_email), encoding="utf-8")
+    return json_path, md_path
+
+
 def write_reports(
     output_dir: Path, stats: RunStats, policy: Policy, price_per_email: float
 ) -> tuple[Path, Path]:

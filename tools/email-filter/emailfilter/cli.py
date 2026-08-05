@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import csv
 import json
 import random
 import sys
+import time
 from pathlib import Path
 
 from . import __version__
@@ -13,10 +16,25 @@ from . import classify as classify_mod
 from . import syntax as syntax_mod
 from .dnsclient import DEFAULT_RESOLVERS
 from .domaincache import DomainCache
-from .pipeline import Pipeline, RunConfig
-from .report import write_reports
+from .pipeline import (
+    Pipeline,
+    RunConfig,
+    open_text,
+    resolve_email_column,
+    sniff_delimiter,
+)
+from .report import write_reports, write_smtp_reports
 from .resolve import STATUS_UNKNOWN, resolve_domains_sync
 from .scoring import Policy, score_address
+from .verify import (
+    BUCKET_FOR_STATUS,
+    SMTP_OUTPUT_COLUMNS,
+    VerifyConfig,
+    VerifyStats,
+    preflight,
+    run_verification_sync,
+)
+from .verifycache import VerifyCache
 
 
 def _policy_from_args(args: argparse.Namespace) -> Policy:
@@ -261,6 +279,195 @@ def cmd_domains(args: argparse.Namespace) -> int:
     return 0
 
 
+def _iter_input_emails(path: Path, delimiter: str, index: int, has_header: bool):
+    """Yield (row, normalised_email, domain) for each data row."""
+    with open_text(path) as handle:
+        reader = csv.reader(handle, delimiter=delimiter)
+        if has_header:
+            next(reader, None)
+        for row in reader:
+            raw = row[index] if index < len(row) else ""
+            result = syntax_mod.validate(raw)
+            yield row, (result.email if result.ok else ""), (
+                result.domain if result.ok else ""
+            )
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    """Probe the remaining addresses over SMTP."""
+    input_path = Path(args.input)
+    output_dir = Path(args.output)
+    delimiter = sniff_delimiter(input_path, args.delimiter)
+
+    with open_text(input_path) as handle:
+        header = [c.strip() for c in next(csv.reader(handle, delimiter=delimiter), [])]
+    if not header:
+        print(f"error: {input_path} is empty", file=sys.stderr)
+        return 2
+
+    # Prefer the normalised column written by the filter stage.
+    column = args.email_column
+    if column is None and "ef_email" in header:
+        column = "ef_email"
+    index = resolve_email_column(header, column)
+
+    try:
+        config = VerifyConfig(
+            helo=args.helo,
+            mail_from=args.mail_from,
+            port=args.port,
+            timeout=args.smtp_timeout,
+            probe_delay=args.probe_delay,
+            max_probes_per_session=args.max_probes_per_session,
+            domain_concurrency=args.domain_concurrency,
+            max_attempts=max(args.rounds, 1),
+            detect_catch_all=not args.no_catch_all_check,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    domain_cache = DomainCache(Path(args.cache))
+    verify_cache = VerifyCache(Path(args.verify_cache))
+    try:
+        pairs = (
+            (email, domain)
+            for _, email, domain in _iter_input_emails(
+                input_path, delimiter, index, not args.no_header
+            )
+            if email
+        )
+        added = verify_cache.enqueue(pairs)
+        print(f"queued {added:,} new addresses ({len(verify_cache):,} total)", file=sys.stderr)
+
+        # Anything without a cached mail exchanger has to be resolved before
+        # it can be probed.
+        pending = verify_cache.pending_domains(config.max_attempts)
+        known = domain_cache.fresh_statuses()
+        missing = [d for d, _ in pending if d not in known]
+        if missing:
+            print(f"resolving MX for {len(missing):,} domains", file=sys.stderr)
+            resolve_domains_sync(
+                missing,
+                domain_cache,
+                concurrency=args.concurrency,
+                resolvers=tuple(r.strip() for r in args.resolvers.split(",") if r.strip()),
+                timeout=args.dns_timeout,
+                attempts=args.dns_attempts,
+                qps=args.qps,
+            )
+
+        if not args.skip_preflight and pending:
+            problem = asyncio.run(
+                preflight(domain_cache, config, [d for d, _ in pending])
+            )
+            if problem:
+                print(f"error: {problem}", file=sys.stderr)
+                return 3
+            print("preflight ok: port 25 reachable", file=sys.stderr)
+
+        def progress(stats: VerifyStats) -> None:
+            done = stats.addresses_done
+            live = stats.statuses.get("deliverable", 0)
+            print(
+                f"  smtp: {done:,} probed across {stats.domains_done:,} domains "
+                f"· {live:,} deliverable",
+                file=sys.stderr,
+                flush=True,
+            )
+
+        total = VerifyStats()
+        for round_number in range(1, args.rounds + 1):
+            if round_number > 1:
+                # Greylisting clears on a timescale of minutes, so an
+                # immediate retry just collects the same 4xx again.
+                print(
+                    f"waiting {args.retry_after}s before round {round_number} "
+                    "(greylisting needs time to clear)",
+                    file=sys.stderr,
+                )
+                time.sleep(args.retry_after)
+
+            stats = run_verification_sync(
+                verify_cache, domain_cache, config, progress=progress
+            )
+            if stats.addresses_done == 0:
+                break
+            total.domains_done += stats.domains_done
+            total.addresses_done += stats.addresses_done
+            total.sessions_opened += stats.sessions_opened
+            total.catch_all_domains += stats.catch_all_domains
+            total.seconds += stats.seconds
+
+        # Final counts come from the store, not the round tallies, so an
+        # address retried across rounds is counted once.
+        total.statuses = verify_cache.status_counts()
+        total.addresses_done = sum(total.statuses.values())
+
+        paths = _write_verify_outputs(
+            input_path, output_dir, delimiter, index, not args.no_header,
+            header, verify_cache,
+        )
+        json_path, md_path = write_smtp_reports(output_dir, total, args.price_per_email)
+    finally:
+        domain_cache.close()
+        verify_cache.close()
+
+    print("", file=sys.stderr)
+    print(md_path.read_text(encoding="utf-8"), file=sys.stderr)
+    for name, path in paths.items():
+        print(f"  {name:14s} {path}", file=sys.stderr)
+    print(f"  report         {md_path}", file=sys.stderr)
+    print(f"  report         {json_path}", file=sys.stderr)
+    return 0
+
+
+def _write_verify_outputs(
+    input_path: Path,
+    output_dir: Path,
+    delimiter: str,
+    index: int,
+    has_header: bool,
+    header: list[str],
+    cache: VerifyCache,
+) -> dict[str, Path]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    statuses = cache.statuses()
+
+    paths = {
+        "deliverable": output_dir / "deliverable.csv",
+        "undeliverable": output_dir / "undeliverable.csv",
+        "undetermined": output_dir / "undetermined.csv",
+    }
+    handles = {}
+    writers = {}
+    for name, path in paths.items():
+        handle = open(path, "w", encoding="utf-8", newline="")
+        handles[name] = handle
+        writer = csv.writer(handle)
+        writer.writerow(list(header) + list(SMTP_OUTPUT_COLUMNS))
+        writers[name] = writer
+
+    try:
+        for row, email, _domain in _iter_input_emails(
+            input_path, delimiter, index, has_header
+        ):
+            status = statuses.get(email, "unknown") if email else "unknown"
+            record = cache.get(email) if email else None
+            bucket = BUCKET_FOR_STATUS.get(status, "undetermined")
+            padded = list(row)
+            if len(padded) < len(header):
+                padded += [""] * (len(header) - len(padded))
+            writers[bucket].writerow(
+                padded
+                + [status, record.code if record else 0, record.text if record else ""]
+            )
+    finally:
+        for handle in handles.values():
+            handle.close()
+    return paths
+
+
 def cmd_sample(args: argparse.Namespace) -> int:
     """Generate a synthetic list for benchmarking and smoke tests."""
     rng = random.Random(args.seed)
@@ -380,6 +587,75 @@ def build_parser() -> argparse.ArgumentParser:
     p_domains.add_argument("--cache", default="domain-cache.sqlite", metavar="PATH")
     _add_dns_args(p_domains)
     p_domains.set_defaults(func=cmd_domains)
+
+    # verify -------------------------------------------------------------
+    p_verify = sub.add_parser(
+        "verify",
+        help="probe remaining addresses over SMTP (needs outbound port 25)",
+        description=(
+            "Ask each receiving mail server whether it would accept the "
+            "recipient, stopping at RCPT TO. Never sends mail. Requires "
+            "outbound port 25, a hostname that resolves to this machine, and "
+            "a sender address at a domain you control."
+        ),
+    )
+    p_verify.add_argument("input", help="CSV to verify, typically out/verify.csv")
+    p_verify.add_argument("-o", "--output", default="out/smtp", metavar="DIR")
+    p_verify.add_argument(
+        "--helo", required=True, metavar="HOSTNAME",
+        help="name to send in EHLO; must resolve to this machine's IP",
+    )
+    p_verify.add_argument(
+        "--mail-from", required=True, metavar="ADDRESS",
+        help="envelope sender; must be at a domain you control",
+    )
+    p_verify.add_argument("--cache", default="domain-cache.sqlite", metavar="PATH",
+                          help="domain cache from the filter stage")
+    p_verify.add_argument("--verify-cache", default="verify-cache.sqlite", metavar="PATH",
+                          help="resumable SMTP result store (default: verify-cache.sqlite)")
+    p_verify.add_argument("--email-column", metavar="NAME|INDEX")
+    p_verify.add_argument("--delimiter", metavar="CHAR")
+    p_verify.add_argument("--no-header", action="store_true")
+    p_verify.add_argument("--port", type=int, default=25, metavar="N")
+    p_verify.add_argument("--smtp-timeout", type=float, default=20.0, metavar="SECONDS")
+    p_verify.add_argument(
+        "--probe-delay", type=float, default=0.4, metavar="SECONDS",
+        help="pause between recipients on one connection (default: 0.4)",
+    )
+    p_verify.add_argument(
+        "--max-probes-per-session", type=int, default=50, metavar="N",
+        help="recipients per connection before reconnecting (default: 50)",
+    )
+    p_verify.add_argument(
+        "--domain-concurrency", type=int, default=20, metavar="N",
+        help="domains probed in parallel (default: 20). One session per "
+        "domain at a time, always",
+    )
+    p_verify.add_argument(
+        "--rounds", type=int, default=2, metavar="N",
+        help="passes over the queue; later rounds retry greylisted addresses "
+        "(default: 2)",
+    )
+    p_verify.add_argument(
+        "--retry-after", type=int, default=900, metavar="SECONDS",
+        help="wait between rounds (default: 900, since greylisting clears in "
+        "minutes not seconds)",
+    )
+    p_verify.add_argument(
+        "--no-catch-all-check", action="store_true",
+        help="skip the random-recipient control probe. Not recommended: "
+        "without it, catch-all domains report every address as deliverable",
+    )
+    p_verify.add_argument(
+        "--skip-preflight", action="store_true",
+        help="do not test port 25 before starting",
+    )
+    p_verify.add_argument(
+        "--price-per-email", type=float, default=0.0008, metavar="USD",
+        help="vendor price per address, for the savings estimate",
+    )
+    _add_dns_args(p_verify)
+    p_verify.set_defaults(func=cmd_verify)
 
     # sample -------------------------------------------------------------
     p_sample = sub.add_parser("sample", help="generate a synthetic list for testing")
