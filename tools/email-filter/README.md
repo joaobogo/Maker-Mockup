@@ -1,0 +1,258 @@
+# emailfilter
+
+A prefilter for bulk email lists. It removes what is *provably* undeliverable
+before a paid verification vendor ever sees it, and scores what is left.
+
+Built for the case where you have millions of addresses, a vendor quote priced
+per address, and a strong suspicion that a large share of the list is junk you
+would be paying to be told is junk.
+
+Pure standard library. No pip install, no services, no API keys.
+
+---
+
+## What it decides, and what it refuses to decide
+
+The pipeline answers questions that DNS and parsing can answer definitively:
+
+- Is this a syntactically valid address at all?
+- Is it a duplicate of one we already kept?
+- Does the domain exist?
+- Does the domain accept mail — an MX record, an address record, or an
+  explicit refusal ([RFC 7505](https://www.rfc-editor.org/rfc/rfc7505) null MX)?
+- Is it a throwaway-mailbox provider, a role alias, or a one-character slip
+  off a major consumer domain?
+
+It does **not** decide whether a specific mailbox exists. That requires an SMTP
+conversation with the receiving server, which needs warmed IPs, per-provider
+retry handling and a tolerance for being blocklisted while you learn. That is
+the part worth paying a vendor for, and this tool exists to make sure you only
+pay for the addresses where the question is still open.
+
+An address in `verify.csv` has valid syntax and a domain that can receive mail.
+That is a filter, not a deliverability guarantee.
+
+---
+
+## Quick start
+
+```bash
+cd tools/email-filter
+
+# See what it makes of a few addresses
+python3 -m emailfilter check jane@gmail.com bob@gmial.com x@mailinator.com
+
+# Filter a list
+python3 -m emailfilter filter leads.csv -o out/
+
+# Try it without touching the network first
+python3 -m emailfilter filter leads.csv -o out/ --skip-dns
+```
+
+Outputs land in `out/`:
+
+| File | Contents |
+| --- | --- |
+| `verify.csv` | **Send this to the vendor.** Everything still worth paying for. |
+| `rejected.csv` | Dropped, each row carrying the reason it was dropped. |
+| `review.csv` | Probable typos, with the suggested correction. Your call. |
+| `domains.csv` | Every distinct domain and its DNS verdict. |
+| `report.md` / `report.json` | Funnel, cost model, breakdowns. |
+
+Every output preserves your original columns and appends seven:
+
+```
+ef_email              normalised address
+ef_score              0-100 likelihood of accepting mail
+ef_bucket             verify | reject | review
+ef_reason             why it landed there
+ef_flags              disposable | free | role | typo->gmail.com
+ef_domain_status      mx_ok | a_fallback | nxdomain | null_mx | no_mail | unknown
+ef_suggested_domain   correction, when one was found
+```
+
+---
+
+## Measured performance
+
+All figures measured on this codebase, 4 cores, Python 3.11.
+
+**Parsing, deduplication and routing** — 2,000,000 rows in 69 seconds,
+**28,800 rows/sec**, 181 MiB peak. This scales linearly, so ten million rows
+is about **six minutes** of CPU.
+
+Memory is dominated by the duplicate set, which holds a 64-bit digest per
+distinct address rather than the address itself. Measured directly: a
+ten-million-entry set is **723 MiB**, so budget about 1 GiB for a 10M run with
+deduplication on. `--no-dedupe` removes that entirely.
+
+**DNS** is the slow stage and the one that depends on your network. Against
+public resolvers from this environment, throughput levelled off around
+**45-50 domains/sec** and would not go higher no matter how much concurrency
+was thrown at it.
+
+That ceiling is the important thing to understand before tuning:
+
+| In-flight queries | Throughput | First-attempt timeouts | Domains left `unknown` |
+| ---: | ---: | ---: | ---: |
+| 10 | 50/sec | 3.5% | 0 |
+| 50 | 47/sec | 22.4% | 18 |
+| 100 | 47/sec | 34.8% | 40 |
+
+Concurrency past a few dozen bought **no throughput at all** and cost an order
+of magnitude in accuracy. Raising it does not make the run faster, it makes the
+run wrong: dropped packets become timeouts, and timeouts become domains the
+pipeline can only record as `unknown` — which you then pay the vendor to check.
+
+The tool therefore paces itself. An adaptive limiter watches for timeouts and
+REFUSED responses and adjusts the query rate up or down to sit just under
+whatever the upstream will tolerate. Across 8,201 real domains this took the
+`unknown` rate from **27% down to 1.7%**, at a cost of about 40% more wall
+clock. That trade is heavily worth taking: those 2,000 domains were not
+mysterious, they were our own dropped packets.
+
+Practical planning number: a 10M-address list typically holds a few hundred
+thousand distinct domains. At ~50/sec that is **3-4 hours**, once. The cache
+makes every later run against overlapping data effectively free.
+
+---
+
+## Scaling up: run your own resolver
+
+The 50/sec ceiling is a property of public resolvers throttling a single
+source address, not of this tool. If you are processing lists of this size
+regularly, run a local recursive resolver and point the tool at it:
+
+```bash
+# Debian/Ubuntu
+sudo apt-get install unbound
+sudo systemctl start unbound
+
+python3 -m emailfilter filter leads.csv -o out/ \
+    --resolvers 127.0.0.1 \
+    --concurrency 1000 \
+    --qps 5000
+```
+
+With no third party rate-limiting you, the limiter will ramp up instead of
+backing off, and the ceiling becomes your uplink and the authoritative servers
+themselves. This turns the DNS stage from hours into minutes. It is the single
+highest-leverage change available, and it is one `apt-get`.
+
+---
+
+## Tuning what gets dropped
+
+Defaults are deliberately conservative — spend vendor credits on anything that
+might convert, drop only what is provably worthless.
+
+```
+--reject-below N     score threshold, default 30
+--keep-disposable    keep throwaway-mailbox domains
+--drop-role          drop info@, sales@, support@ and friends
+--drop-free          drop consumer providers (gmail.com, yahoo.com, ...)
+--reject-typos       reject probable typos instead of routing them to review
+--drop-unknown       drop domains DNS could not resolve
+```
+
+Two of these deserve comment.
+
+**`--drop-role` is off by default**, and role accounts carry no score penalty.
+A `sales@` alias at a healthy domain is *highly* likely to accept mail; that it
+is worth little to an outbound campaign is a business judgement, not a
+deliverability one. Those are kept as separate axes on purpose, so the score
+stays honest and the routing decision stays yours.
+
+**`--drop-unknown` is off by default** and should usually stay off. A resolver
+having a bad minute is not evidence about a lead. Dropping on `unknown` deletes
+real customers silently, which is the most expensive failure mode a prefilter
+has — you never see what you lost.
+
+---
+
+## How it works
+
+**Pass one** streams the input, validates and normalises every address, and
+collects the distinct domains. Nothing is held in memory but the domain set and
+the duplicate digests.
+
+**The DNS stage** resolves only the distinct domains — the entire reason this
+is tractable, since ten million addresses collapse to a few hundred thousand
+domains. Results go into a SQLite cache with per-status TTLs (30 days for a
+live domain, 7 for `NXDOMAIN`, 12 hours for `unknown`). The cache makes runs
+resumable: interrupt it, restart it, and it continues from where it stopped.
+
+**Pass two** re-reads the input, joins against the resolved domains, scores
+each row and writes it to its bucket.
+
+Reading the file twice rather than staging an intermediate is deliberate.
+Syntax validation is pure CPU and costs about a minute across ten million rows;
+staging that result to disk would cost gigabytes and a second serialisation
+pass. The validator is deterministic, so pass two reproduces pass one exactly.
+
+### The distinction the whole design rests on
+
+There is a difference between *"this domain cannot receive mail"* and *"we
+could not find out"*, and collapsing the second into the first is the most
+expensive mistake a prefilter can make. It throws away real leads permanently
+and silently, and the report still looks great.
+
+So `unknown` is a first-class outcome, kept separate from `nxdomain`,
+`null_mx` and `no_mail` all the way through to the output. SERVFAIL and REFUSED
+are treated as retryable rather than as answers. Anything still unresolved at
+the end is passed *through* to paid verification, not dropped.
+
+The same principle drives the rest of the pipeline: probable typos go to
+`review.csv` rather than being auto-corrected, because `gmial.com` is a real
+registered domain with working MX and rewriting someone's address on a guess is
+not a prefilter's job.
+
+---
+
+## Command reference
+
+```
+emailfilter filter INPUT -o DIR      run the pipeline over a CSV
+emailfilter check EMAIL...           explain the verdict for single addresses
+emailfilter domains FILE             resolve a newline-delimited domain list
+emailfilter sample -n N -o FILE      generate a synthetic list for testing
+```
+
+Input handling: gzip is transparent (`.csv.gz`), the delimiter is sniffed, and
+the address column is auto-detected from the header (override with
+`--email-column`, by name or 0-based index). Encoding errors are replaced
+rather than fatal — a ten-million-row run should not die on row 4,812,003.
+
+Useful flags: `--limit N` to trial a slice, `--refresh-cache` to ignore cached
+DNS, `--aggressive-dedupe` to also collapse plus-tags and Gmail dot-aliases,
+`--price-per-email` to match your vendor's quote in the cost report.
+
+---
+
+## Development
+
+```bash
+cd tools/email-filter
+python3 -m unittest discover -s tests -v
+```
+
+56 tests, no dependencies, no network access required — the DNS layer is
+exercised against synthesised wire-format packets, and the end-to-end pipeline
+tests run with `--skip-dns`.
+
+The suite covers the two concurrency bugs that were found and fixed during
+development, both of which corrupted results rather than crashing:
+
+- A DNS reply arriving after its query timed out could be delivered to an
+  unrelated query that had recycled its message ID. An `A` response satisfying
+  a waiting `MX` query made a healthy domain look like it had no mail
+  exchanger. Replies are now matched on the question, not just the ID.
+- The default receive buffer overflowed under burst, and the kernel dropped
+  replies silently. Those losses surfaced as timeouts and then as `unknown`.
+
+### Data files
+
+`emailfilter/data/` holds the domain lists, one entry per line, `#` for
+comments. `disposable_domains.txt` is seeded from the
+[disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+blocklist (8,201 entries); refresh it by overwriting the file.
