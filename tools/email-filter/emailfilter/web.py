@@ -482,6 +482,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._job_route(route)
         if route == "/api/preview":
             return self._preview(parse_qs(parsed.query))
+        if route == "/api/doctor":
+            return self._doctor(parse_qs(parsed.query))
         self._send_error_json("not found", 404)
 
     def do_POST(self) -> None:  # noqa: N802
@@ -569,6 +571,31 @@ class Handler(BaseHTTPRequestHandler):
                 "delimiter": delimiter,
                 "header": rows[0] if rows else [],
                 "sample": rows[1:6],
+            }
+        )
+
+    def _doctor(self, query: dict) -> None:
+        """Report whether this host can run SMTP verification."""
+        from .doctor import diagnose_sync
+
+        helo = (query.get("helo") or [""])[0].strip()
+        mail_from = (query.get("mail_from") or [""])[0].strip()
+        if not helo or not mail_from:
+            return self._send_error_json(
+                "a HELO hostname and a MAIL FROM address are both required"
+            )
+
+        skip_smtp = (query.get("skip_smtp") or ["0"])[0] in ("1", "true")
+        diagnosis = diagnose_sync(helo, mail_from, skip_smtp=skip_smtp)
+        self._send_json(
+            {
+                "can_verify": diagnosis.can_verify,
+                "public_ip": diagnosis.public_ip,
+                "ip_trusted": diagnosis.ip_trusted,
+                "checks": [
+                    {"name": c.name, "status": c.status, "detail": c.detail, "fix": c.fix}
+                    for c in diagnosis.checks
+                ],
             }
         )
 

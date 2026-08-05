@@ -7,7 +7,8 @@ stub resolver caps out early. This module multiplexes thousands of
 concurrent queries over one UDP socket per upstream resolver, keyed on the
 DNS message ID, with an automatic TCP retry when a response is truncated.
 
-Only the record types we actually need are parsed: MX, A and AAAA.
+Only the record types we actually need are parsed: MX, A, AAAA, TXT
+and PTR.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ QTYPE_A = 1
 QTYPE_AAAA = 28
 QTYPE_MX = 15
 QTYPE_CNAME = 5
+QTYPE_TXT = 16
+QTYPE_PTR = 12
 
 RCODE_NOERROR = 0
 RCODE_FORMERR = 1
@@ -292,6 +295,18 @@ def parse_response(buf: bytes, qtype: int) -> Answer:
             plain.append(_parse_ipv4(buf[rdata_start : rdata_start + 4]))
         elif rtype == QTYPE_AAAA and qtype == QTYPE_AAAA and rdlength == 16:
             plain.append(_parse_ipv6(buf[rdata_start : rdata_start + 16]))
+        elif rtype == QTYPE_PTR and qtype == QTYPE_PTR:
+            name, _ = parse_name(buf, rdata_start)
+            plain.append(name.lower())
+        elif rtype == QTYPE_TXT and qtype == QTYPE_TXT:
+            # TXT rdata is a sequence of length-prefixed strings that the
+            # sender may have split arbitrarily; joining them is correct.
+            cursor, chunks = rdata_start, []
+            while cursor < rdata_start + rdlength:
+                size = buf[cursor]
+                chunks.append(buf[cursor + 1 : cursor + 1 + size].decode("latin-1"))
+                cursor += 1 + size
+            plain.append("".join(chunks))
 
         offset = rdata_start + rdlength
 

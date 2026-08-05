@@ -237,10 +237,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
           <span>Skip preflight<small>do not test port 25 first</small></span></label>
       </div>
 
-      <div style="margin-top:16px; display:flex; gap:10px; align-items:center">
+      <div style="margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
         <button id="v_run" type="button">Start SMTP run</button>
+        <button id="v_doctor" class="secondary" type="button">Check this host</button>
         <span id="v_msg" class="note" style="margin:0"></span>
       </div>
+      <div id="v_diag" class="hidden" style="margin-top:14px"></div>
       <p class="note">Pacing is not a speed dial. Raising the parallelism does not finish sooner,
       it gets the connecting IP blocked and the run stops learning anything.</p>
     </div>
@@ -347,6 +349,34 @@ $("run").onclick = async () => {
   }
 };
 
+
+$("v_doctor").onclick = async () => {
+  const box = $("v_diag"), btn = $("v_doctor");
+  box.className = "";
+  box.innerHTML = '<p class="note" style="margin:0">Checking port 25, reverse DNS and blocklists…</p>';
+  btn.disabled = true;
+  try {
+    const q = new URLSearchParams({ helo: $("v_helo").value.trim(), mail_from: $("v_from").value.trim() });
+    const d = await (await fetch("/api/doctor?" + q)).json();
+    if (d.error) throw new Error(d.error);
+    const sym = { pass: "✓", fail: "✕", warn: "!", skip: "–" };
+    const col = { pass: "var(--good)", fail: "var(--bad)", warn: "var(--warn)", skip: "var(--muted)" };
+    box.innerHTML =
+      '<table><tbody>' + d.checks.map((c) =>
+        "<tr><td style='width:22px;color:" + col[c.status] + ";font-weight:700'>" + sym[c.status] + "</td>" +
+        "<td style='width:150px'>" + esc(c.name) + "</td>" +
+        "<td><div>" + esc(c.detail || "") + "</div>" +
+        (c.fix && c.status !== "pass" && c.status !== "skip"
+          ? "<div style='color:var(--muted);font-size:12.5px;margin-top:3px'>" + esc(c.fix) + "</div>" : "") +
+        "</td></tr>").join("") + "</tbody></table>" +
+      (d.can_verify
+        ? '<p class="note" style="color:var(--good)">This host can run SMTP verification.</p>'
+        : '<p class="note" style="color:var(--bad)">Not ready — fix the failures above, or the run will ' +
+          "report everything as undetermined rather than telling you anything.</p>");
+  } catch (e) {
+    box.innerHTML = '<div class="err">' + esc(e.message) + "</div>";
+  } finally { btn.disabled = false; }
+};
 
 function verifyOptions() {
   return {

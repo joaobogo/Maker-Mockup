@@ -155,6 +155,44 @@ hours and report everything as undetermined.
 
 ---
 
+## Before you verify: can this host even do it?
+
+The SMTP stage fails in a way that looks like success. Get the prerequisites
+wrong and you do not get an error — you get a run where every address comes
+back undetermined, hours later, which reads exactly like a list full of
+unverifiable addresses. So check the host first:
+
+```bash
+python3 -m emailfilter doctor \
+    --helo mail.yourdomain.com \
+    --mail-from probe@yourdomain.com
+```
+
+It reports, with a fix for anything that is wrong:
+
+| Check | Why it matters |
+| --- | --- |
+| **Outbound port 25** | The one that decides whether any of this is possible. |
+| **Reverse DNS** | Forward-confirmed. Receivers weigh this heavily; without it, well-run servers refuse the probe. |
+| **HELO hostname** | Announcing a name that is not yours is a standard spam signal. |
+| **Sender domain / SPF** | Some receivers reject a sender whose domain cannot itself take mail. |
+| **Blocklists** | Spamhaus, Barracuda, SpamCop. A listed IP gets refused, and the run reports `blocked` for thousands of addresses that are fine. |
+
+Exit status is 0 when the host is usable and 1 when it is not, so it drops
+into a provisioning script. `--skip-smtp` runs the DNS checks only, making no
+outbound connections. The same check is a **"Check this host"** button in the
+web interface.
+
+Everything except the port-25 check is a DNS lookup, so you get a useful
+answer even on a host where port 25 is firewalled.
+
+One honest caveat about the IP it reports: DNS-based address detection tells
+you what reached the *authoritative* server, which is this host only when it
+queries directly. Behind a forwarding resolver or an egress proxy that is the
+infrastructure's address instead. The tool detects that case, says so, and
+downgrades the reverse-DNS and blocklist results to advisory rather than
+presenting a confident verdict on somebody else's IP.
+
 ## Running the SMTP stage
 
 This is the part with operational prerequisites, and they are not optional:
@@ -364,6 +402,7 @@ undetermined costs one vendor credit.
 ## Command reference
 
 ```
+emailfilter doctor --helo H --mail-from A   can this host verify over SMTP?
 emailfilter serve                    web interface for both stages
 emailfilter filter INPUT -o DIR      stage one: parse, dedupe, check domains
 emailfilter verify INPUT -o DIR      stage two: probe mailboxes over SMTP
@@ -398,7 +437,7 @@ cd tools/email-filter
 python3 -m unittest discover -s tests -v
 ```
 
-119 tests, no dependencies, no network access required and no live mail servers
+136 tests, no dependencies, no network access required and no live mail servers
 touched. The DNS layer is exercised against synthesised wire-format packets;
 the SMTP layer runs against `tests/fakemta.py`, a scriptable local server that
 reproduces the ways real mail exchangers misbehave — greylisting, mid-session

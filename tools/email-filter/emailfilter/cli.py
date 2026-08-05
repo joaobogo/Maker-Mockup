@@ -402,6 +402,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Report whether this host can verify addresses over SMTP."""
+    from .doctor import diagnose_sync, render
+
+    diagnosis = diagnose_sync(
+        args.helo, args.mail_from, port=args.port, skip_smtp=args.skip_smtp
+    )
+    print(render(diagnosis))
+    return 0 if diagnosis.can_verify else 1
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     """Run the local web interface."""
     from .web import serve
@@ -634,6 +645,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_dns_args(p_verify)
     p_verify.set_defaults(func=cmd_verify)
+
+    # doctor -------------------------------------------------------------
+    p_doctor = sub.add_parser(
+        "doctor",
+        help="check whether this host can run SMTP verification",
+        description=(
+            "Check the things that decide whether SMTP verification works: "
+            "outbound port 25, forward-confirmed reverse DNS, the HELO name, "
+            "the sender domain, and public blocklists. Run this before "
+            "committing hours to a verification run."
+        ),
+    )
+    p_doctor.add_argument(
+        "--helo", required=True, metavar="HOSTNAME",
+        help="the hostname you intend to announce",
+    )
+    p_doctor.add_argument(
+        "--mail-from", required=True, metavar="ADDRESS",
+        help="the envelope sender you intend to use",
+    )
+    p_doctor.add_argument("--port", type=int, default=25, metavar="N")
+    p_doctor.add_argument(
+        "--skip-smtp", action="store_true",
+        help="run only the DNS checks, making no outbound connections",
+    )
+    p_doctor.set_defaults(func=cmd_doctor)
 
     # serve --------------------------------------------------------------
     p_serve = sub.add_parser(

@@ -227,7 +227,11 @@ class SMTPSession:
                 self.timeout,
             )
         except (OSError, asyncio.TimeoutError) as exc:
-            raise SMTPError(f"connect failed: {exc}") from exc
+            # TimeoutError stringifies to nothing, which makes for a useless
+            # diagnostic; name the exception type so the message says
+            # something either way.
+            detail = str(exc) or type(exc).__name__
+            raise SMTPError(f"connect failed: {detail}") from exc
 
         self.banner = await self._read_reply()
         if not self.banner.ok:
