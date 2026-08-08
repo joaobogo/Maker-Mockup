@@ -19,6 +19,29 @@ taasflow-agents/
 
 ---
 
+## Current state
+
+| | |
+|---|---|
+| ✅ | **Rubrics live in SharePoint** — all six, at `FlowGroup/Shared Documents/TaaSFlow-Agents/Rubrics/`, plus the `backups` folder. Flow definitions point at them. |
+| ✅ | **Ten flow definitions built and linted** — `solution/dist/TaaSFlowAgents_1_0_0_0.zip` |
+| ⬜ | **Workbook tables** — `tblWorkplan` / `tblWeeklyRAID` / `tblCRM` + `RowID`, `AttioID`, `Health` |
+| ⬜ | **Solution, connections, three lists, environment variables** — [F1](docs/00-foundation.md#f1--environment--connections), [F2.3–F2.6](docs/00-foundation.md#f23-the-agentstate-list----you) |
+| ⬜ | **Import the zip, fill placeholders, turn on Bot 6** |
+
+Set `taas_SiteUrl` to:
+
+```
+https://netorgft20277289.sharepoint.com/sites/FlowGroup
+```
+
+The rubrics went into the existing FlowGroup site rather than a dedicated
+`TaaSFlow-Agents` site, because creating sites needs a browser and this
+needed none. Moving them later is a drag-and-drop, one environment-variable
+edit, and `RUBRIC_ROOT` in `build.py`.
+
+---
+
 ## Read this before you import
 
 **The zip is an accelerator, not a finished install.** It gives you the

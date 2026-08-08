@@ -320,7 +320,7 @@
                     },
                     "parameters": {
                       "dataset": "@parameters('taas_SiteUrl')",
-                      "path": "/Rubrics/raid-review.txt",
+                      "path": "/Shared Documents/TaaSFlow-Agents/Rubrics/raid-review.txt",
                       "inferContentType": true
                     },
                     "authentication": "@parameters('$authentication')"

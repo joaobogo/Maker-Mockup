@@ -285,7 +285,7 @@
                     },
                     "parameters": {
                       "dataset": "@parameters('taas_SiteUrl')",
-                      "path": "/Rubrics/crm-followup.txt",
+                      "path": "/Shared Documents/TaaSFlow-Agents/Rubrics/crm-followup.txt",
                       "inferContentType": true
                     },
                     "authentication": "@parameters('$authentication')"
@@ -309,7 +309,7 @@
                     },
                     "parameters": {
                       "dataset": "@parameters('taas_SiteUrl')",
-                      "path": "/Rubrics/voice.txt",
+                      "path": "/Shared Documents/TaaSFlow-Agents/Rubrics/voice.txt",
                       "inferContentType": true
                     },
                     "authentication": "@parameters('$authentication')"

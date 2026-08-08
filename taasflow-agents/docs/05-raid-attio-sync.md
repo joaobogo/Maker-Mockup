@@ -8,7 +8,7 @@ only sees what could not be matched on ID.
 | | |
 |---|---|
 | Connections | Excel · SharePoint · Teams · HTTP |
-| Rubric | `/Rubrics/raid-attio-sync.txt` |
+| Rubric | `/Shared Documents/TaaSFlow-Agents/Rubrics/raid-attio-sync.txt` |
 | Model | `claude-sonnet-5` |
 
 > **Week 2, not week 1.** This is the only bot in Part 1 that writes to two
@@ -112,7 +112,7 @@ RAID row. Build the id list with a Select over the workbook rows first, then
 after the first week, this is what happens.
 
 Per [F3](00-foundation.md#f3--the-reusable-claude-action), rubric
-`/Rubrics/raid-attio-sync.txt`, `max_tokens` 3000.
+`/Shared Documents/TaaSFlow-Agents/Rubrics/raid-attio-sync.txt`, `max_tokens` 3000.
 
 ```json
 {

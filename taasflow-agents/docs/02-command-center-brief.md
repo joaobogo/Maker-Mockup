@@ -8,7 +8,7 @@ brief to Teams before the day starts.
 | | |
 |---|---|
 | Connections | Outlook · Teams · Excel · SharePoint · Office 365 Groups · HTTP |
-| Rubric | `/Rubrics/command-center.txt` |
+| Rubric | `/Shared Documents/TaaSFlow-Agents/Rubrics/command-center.txt` |
 | Model | `claude-opus-5` |
 | Writes | nothing except one AgentLog row |
 
@@ -142,7 +142,7 @@ this.
 ## 7 · Claude call
 
 Per [F3](00-foundation.md#f3--the-reusable-claude-action) — rubric
-`/Rubrics/command-center.txt`, **model `claude-opus-5`**, `max_tokens` 1500.
+`/Shared Documents/TaaSFlow-Agents/Rubrics/command-center.txt`, **model `claude-opus-5`**, `max_tokens` 1500.
 
 `InputBundle`:
 

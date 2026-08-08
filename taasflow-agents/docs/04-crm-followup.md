@@ -8,7 +8,7 @@ follow-up into a review folder, and never sends anything.
 | | |
 |---|---|
 | Connections | Outlook · Teams · Excel · SharePoint · HTTP |
-| Rubrics | `/Rubrics/crm-followup.txt` + `/Rubrics/voice.txt` |
+| Rubrics | `/Shared Documents/TaaSFlow-Agents/Rubrics/crm-followup.txt` + `/Shared Documents/TaaSFlow-Agents/Rubrics/voice.txt` |
 | Model | `claude-sonnet-5` |
 
 > **`voice.txt` must have Fabiana's 10 real emails pasted in before this bot
@@ -135,8 +135,8 @@ calculation needs a `dayOfWeek` branch and is rarely worth it here.)
 
 Two rubric files, concatenated into the system prompt:
 
-**SharePoint Get file content using path** × 2 — `/Rubrics/crm-followup.txt`
-and `/Rubrics/voice.txt`. In the HTTP body:
+**SharePoint Get file content using path** × 2 — `/Shared Documents/TaaSFlow-Agents/Rubrics/crm-followup.txt`
+and `/Shared Documents/TaaSFlow-Agents/Rubrics/voice.txt`. In the HTTP body:
 
 ```
 "system": @{concat(body('Get_rubric'), '\n\n---\n\n', body('Get_voice'))}

@@ -463,7 +463,7 @@
                 },
                 "parameters": {
                   "dataset": "@parameters('taas_SiteUrl')",
-                  "path": "/Rubrics/command-center.txt",
+                  "path": "/Shared Documents/TaaSFlow-Agents/Rubrics/command-center.txt",
                   "inferContentType": true
                 },
                 "authentication": "@parameters('$authentication')"

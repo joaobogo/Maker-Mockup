@@ -9,7 +9,7 @@ Work at `make.powerautomate.com` signed in as **john.kasprzak@taasflow.com**.
 
 ## F1 — Environment & connections
 
-### F1.1 Create the solution
+### F1.1 Create the solution — ⬜ you
 
 Power Automate → **Solutions** → **+ New solution**
 
@@ -28,7 +28,7 @@ Every flow lives inside this solution. A flow built outside a solution
 cannot be moved into one afterwards — it has to be rebuilt. Do not build
 "just a quick test flow" outside it.
 
-### F1.2 Create the connections
+### F1.2 Create the connections — ⬜ you
 
 **Data → Connections → + New connection.** Create all six now, before
 importing anything, so the import wizard has something to bind to:
@@ -62,19 +62,31 @@ all. This is the whole reason the fleet is one licence and not three.
 The pattern: **prompts are documents, not flow content.** Editing a bot's
 behaviour means editing a text file. It never means opening the designer.
 
-### F2.1 The site
+### F2.1 The site — ✅ done
 
-Create a SharePoint team site named `TaaSFlow-Agents`. Note the full URL —
-you will paste it into every flow:
+The rubrics live in the existing **FlowGroup** site rather than a new one,
+because it works with the SharePoint connector as-is and needed no site
+provisioning:
 
 ```
-https://<tenant>.sharepoint.com/sites/TaaSFlow-Agents
+taas_SiteUrl = https://netorgft20277289.sharepoint.com/sites/FlowGroup
 ```
 
-### F2.2 The Rubrics library
+> **Moving to a dedicated `TaaSFlow-Agents` site later is two edits**, not a
+> rebuild: drag the `TaaSFlow-Agents` folder across in the browser, change
+> `taas_SiteUrl`, and set `RUBRIC_ROOT` in `build.py` to `/Rubrics`. Worth
+> doing if agent config in a client-work site bothers you; nothing depends
+> on it.
 
-Document library named **`Rubrics`**. Upload every file from
-[`../rubrics/`](../rubrics/):
+### F2.2 The Rubrics library — ✅ done
+
+All six rubrics are uploaded and live at:
+
+```
+/Shared Documents/TaaSFlow-Agents/Rubrics/
+```
+
+The `backups` subfolder (F5) exists alongside them. Files:
 
 | File | Used by |
 |---|---|
@@ -87,12 +99,14 @@ Document library named **`Rubrics`**. Upload every file from
 
 Bot 6 has no rubric — it makes no model call.
 
-Also create the folder `Rubrics/backups` now; F5 uses it.
+Editing a bot from here on means opening the .txt in SharePoint, editing,
+saving. The flows read them at runtime; nothing needs redeploying.
 
-> **`voice.txt` ships incomplete on purpose.** It needs 10 of Fabiana's real
-> sent emails pasted in before Bot 4 goes live. The file says so at the top.
+> **`voice.txt` is live but incomplete on purpose.** It needs 10 of
+> Fabiana's real sent emails pasted in before Bot 4 goes live. The file says
+> so at the top, in the uploaded copy too.
 
-### F2.3 The AgentState list
+### F2.3 The AgentState list — ⬜ you
 
 Custom list named **`AgentState`**.
 
@@ -119,7 +133,7 @@ Seed these rows now:
 DNS baseline keys (`dns-<domain>-<type>`) are created by Bot 6 on its first
 run. Do not seed them by hand.
 
-### F2.4 The AgentLog list
+### F2.4 The AgentLog list — ⬜ you
 
 Custom list named **`AgentLog`**.
 
@@ -137,7 +151,7 @@ finished until it writes here on both the success and failure paths.
 Set a retention or a view filter on `RunAt` eventually — 6 flows × ~20
 runs/day fills this up faster than you would expect.
 
-### F2.5 The Domains list
+### F2.5 The Domains list — ⬜ you
 
 Custom list named **`Domains`** (Bot 6).
 
@@ -148,7 +162,7 @@ Custom list named **`Domains`** (Bot 6).
 
 Add every domain you are responsible for, client domains included.
 
-### F2.6 Environment variables
+### F2.6 Environment variables — ⬜ you
 
 **Solutions → TaaSFlow Agents → + New → More → Environment variable.**
 
@@ -185,7 +199,7 @@ model and the rubric filename.
 | Parameter | Value |
 |---|---|
 | Site Address | `@parameters('taas_SiteUrl')` |
-| File Path | `/Rubrics/<bot-rubric>.txt` |
+| File Path | `/Shared Documents/TaaSFlow-Agents/Rubrics/<bot-rubric>.txt` |
 
 Rename it `Get_rubric` so the reference below resolves.
 

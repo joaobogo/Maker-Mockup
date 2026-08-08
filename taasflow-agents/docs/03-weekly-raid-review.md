@@ -8,7 +8,7 @@ ranks by consequence and writes the team report plus per-owner DMs.
 | | |
 |---|---|
 | Connections | Teams · Excel · SharePoint · HTTP |
-| Rubric | `/Rubrics/raid-review.txt` |
+| Rubric | `/Shared Documents/TaaSFlow-Agents/Rubrics/raid-review.txt` |
 | Model | `claude-sonnet-5` |
 
 The split matters: **Power Automate finds the problems, the model ranks
@@ -84,7 +84,7 @@ six months from now.
 ## 3 · Claude call
 
 Per [F3](00-foundation.md#f3--the-reusable-claude-action), rubric
-`/Rubrics/raid-review.txt`, `max_tokens` 3000.
+`/Shared Documents/TaaSFlow-Agents/Rubrics/raid-review.txt`, `max_tokens` 3000.
 
 `InputBundle`:
 

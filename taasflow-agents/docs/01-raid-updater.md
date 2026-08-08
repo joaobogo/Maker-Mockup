@@ -9,7 +9,7 @@ one-word reply from John.
 | | |
 |---|---|
 | Connections | Outlook · Teams · Excel · SharePoint · Office 365 Groups · HTTP |
-| Rubric | `/Rubrics/raid-updater.txt` |
+| Rubric | `/Shared Documents/TaaSFlow-Agents/Rubrics/raid-updater.txt` |
 | Model | `claude-sonnet-5` |
 | State keys | `raid-updater-cursor`, `-seen-hashes`, `-pending-writes`, `-queue` |
 
@@ -217,7 +217,7 @@ request.
 ## 7 · Claude call
 
 Per [F3](00-foundation.md#f3--the-reusable-claude-action), rubric
-`/Rubrics/raid-updater.txt`, model `claude-sonnet-5`.
+`/Shared Documents/TaaSFlow-Agents/Rubrics/raid-updater.txt`, model `claude-sonnet-5`.
 
 Truncation guard — **Condition** after the envelope parse:
 

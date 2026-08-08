@@ -62,6 +62,15 @@ SITE = "@parameters('taas_SiteUrl')"
 WORKBOOK = "@parameters('taas_WorkbookPath')"
 JOHN = "@parameters('taas_JohnUpn')"
 
+# Site-relative path to the rubric files, including the document library.
+# Live location (uploaded 2026-08-08):
+#   https://netorgft20277289.sharepoint.com/sites/FlowGroup
+#     /Shared Documents/TaaSFlow-Agents/Rubrics/
+# If the rubrics later move to a dedicated TaaSFlow-Agents site with a
+# top-level `Rubrics` library, this becomes "/Rubrics" and taas_SiteUrl
+# changes — those two edits are the whole migration.
+RUBRIC_ROOT = "/Shared Documents/TaaSFlow-Agents/Rubrics"
+
 # Placeholders you replace in the designer (or with sed before packing).
 # They are deliberately loud so a half-configured flow is obvious.
 PH_DRIVE = "REPLACE_DRIVE_ID"
@@ -112,11 +121,16 @@ def spo_update(name, list_name, item_id, item):
     )
 
 
-def spo_file(name, path):
+def spo_file(name, rubric):
+    """Read a rubric. `rubric` is a bare filename, e.g. 'raid-updater.txt'."""
     return api_conn(
         APIS["sharepointonline"],
         "GetFileContentByPath",
-        {"dataset": SITE, "path": path, "inferContentType": True},
+        {
+            "dataset": SITE,
+            "path": "%s/%s" % (RUBRIC_ROOT, rubric),
+            "inferContentType": True,
+        },
         name,
     )
 
@@ -878,7 +892,7 @@ def bot01():
         ),
         # 7 · Claude
         "Get_rubric": after(
-            spo_file("Get_rubric", "/Rubrics/raid-updater.txt"),
+            spo_file("Get_rubric", "raid-updater.txt"),
             {"Init_InputBundle": ["Succeeded"]},
         ),
         "Claude": after(
@@ -1221,7 +1235,7 @@ def bot02():
             {"List_crm": ["Succeeded"]},
         ),
         "Get_rubric": after(
-            spo_file("Get_rubric", "/Rubrics/command-center.txt"),
+            spo_file("Get_rubric", "command-center.txt"),
             {"Init_InputBundle": ["Succeeded"]},
         ),
         "Claude": after(
@@ -1327,7 +1341,7 @@ def bot03():
     open_status = "equals(toLower(coalesce(item()?['Status'],'')), 'open')"
 
     review_actions = {
-        "Get_rubric": spo_file("Get_rubric", "/Rubrics/raid-review.txt"),
+        "Get_rubric": spo_file("Get_rubric", "raid-review.txt"),
         "Init_InputBundle": after(
             init_var(
                 "Init_InputBundle",
@@ -1624,11 +1638,11 @@ def bot04():
             {"Get_thread_out": ["Succeeded"]},
         ),
         "Get_rubric": after(
-            spo_file("Get_rubric", "/Rubrics/crm-followup.txt"),
+            spo_file("Get_rubric", "crm-followup.txt"),
             {"Shape_thread": ["Succeeded"]},
         ),
         "Get_voice": after(
-            spo_file("Get_voice", "/Rubrics/voice.txt"), {"Get_rubric": ["Succeeded"]}
+            spo_file("Get_voice", "voice.txt"), {"Get_rubric": ["Succeeded"]}
         ),
         "Init_Bundle": after(
             compose(
@@ -2063,7 +2077,7 @@ def bot05():
     }
 
     sync_actions = {
-        "Get_rubric": spo_file("Get_rubric", "/Rubrics/raid-attio-sync.txt"),
+        "Get_rubric": spo_file("Get_rubric", "raid-attio-sync.txt"),
         "Init_InputBundle": after(
             init_var(
                 "Init_InputBundle",
