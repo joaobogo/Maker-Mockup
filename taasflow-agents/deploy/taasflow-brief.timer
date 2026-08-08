@@ -1,0 +1,11 @@
+[Unit]
+Description=Command Center brief at 07:30 BRT, weekdays
+
+[Timer]
+OnCalendar=Mon..Fri 07:30
+Timezone=America/Sao_Paulo
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

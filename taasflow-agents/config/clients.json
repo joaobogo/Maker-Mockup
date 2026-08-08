@@ -1,0 +1,21 @@
+{
+  "_comment": "The client list the brief iterates over. 'aliases' is what the model matches against subjects, chat text and RAID rows — add every spelling that shows up in real comms (short names, ad-account names, agency contacts' domains).",
+  "clients": [
+    {
+      "name": "ESL",
+      "aliases": ["ESL", "ESL Idiomas", "esl.com.br"],
+      "owner": "Fabiana",
+      "domains": ["esl.com.br"],
+      "raid_key": "ESL",
+      "notes": "Paid media + LP. Media plan approvals are the usual blocker."
+    },
+    {
+      "name": "Example Client",
+      "aliases": ["Example", "ExampleCo", "example.com"],
+      "owner": "Kaio",
+      "domains": ["example.com"],
+      "raid_key": "EXAMPLE",
+      "notes": "Replace this entry — it exists so the shape is obvious."
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=TaaSFlow Command Center morning brief
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@AGENT_ROOT@
+ExecStart=@AGENT_ROOT@/scripts/brief-now.sh
+StandardOutput=append:@AGENT_ROOT@/logs/cron.log
+StandardError=append:@AGENT_ROOT@/logs/cron.log
+TimeoutStartSec=900

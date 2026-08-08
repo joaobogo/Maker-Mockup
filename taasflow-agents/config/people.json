@@ -1,0 +1,27 @@
+{
+  "_comment": "Recipients and team roster. aad_id is the Entra object id (graph.sh whoami prints yours). _our_domains tells the prompt builder which senders are internal — without it, every internal thread looks like an unanswered client message.",
+  "_our_domains": ["taasflow.com"],
+  "people": {
+    "JOHN": {
+      "name": "John",
+      "email": "john@taasflow.com",
+      "aad_id": "",
+      "role": "founder",
+      "brief_recipient": true
+    },
+    "FABIANA": {
+      "name": "Fabiana",
+      "email": "fabiana@taasflow.com",
+      "aad_id": "",
+      "attio_member": "",
+      "slack_id": ""
+    },
+    "KAIO": {
+      "name": "Kaio",
+      "email": "kaio@taasflow.com",
+      "aad_id": "",
+      "attio_member": "",
+      "slack_id": ""
+    }
+  }
+}
