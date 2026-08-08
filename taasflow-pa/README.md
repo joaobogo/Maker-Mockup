@@ -37,7 +37,10 @@ npm run workbook -- --sample                     # writes build/Metrics.xlsx
 2. `foundation/environment-variables.md` — create the PA environment variables / connection
    references *before* importing any flow; every definition references them by name.
 3. Import flows in this order (later ones POST into earlier ones):
-   `bot23` → `bot19` → `bot20` → `bot21` → `bot24` → `bot25` → `bot22a` → `bot18`.
+   `bot23` → `bot19` → `bot20` → `bot21` → `bot24` → `bot24b` → `bot25` → `bot25b` →
+   `bot22a` → `bot18`.
+   Ten flows for eight bots: 24 and 25 each split into an event-driven half and a weekly half,
+   because a Friday report failing should never be able to break hourly reply routing.
 4. Paste `scripts/bot21-google-ads-script.js` into each Google Ads account with the webhook
    URL that `bot21` generated on first save.
 5. Seed `Keywords` (Bot 20) and `Clients.GBP_PlaceID` (Bots 18/19) — `foundation/seed/` has

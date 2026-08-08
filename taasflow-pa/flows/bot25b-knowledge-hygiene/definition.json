@@ -1,0 +1,125 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 25,
+    "name": "Knowledge Librarian (25b — Friday hygiene)",
+    "class": "PA_PLUS_KEY",
+    "trigger": "Recurrence, Fridays 17:00",
+    "note": "Two jobs: what changed this week, and what nobody could answer. The second list is the one that turns this bot into a compounding asset instead of a search box."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "Fridays_at_17": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Week",
+        "interval": 1,
+        "timeZone": "Eastern Standard Time",
+        "schedule": { "weekDays": ["Friday"], "hours": ["17"], "minutes": [0] }
+      }
+    }
+  },
+  "actions": {
+    "Files_changed_this_week": {
+      "type": "OpenApiConnection",
+      "runAfter": {},
+      "inputs": {
+        "host": {
+          "connectionName": "shared_webcontents",
+          "operationId": "InvokeHttp",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_webcontents"
+        },
+        "parameters": {
+          "Uri": "https://graph.microsoft.com/v1.0/search/query",
+          "Method": "POST",
+          "Body": {
+            "requests": [
+              {
+                "entityTypes": ["driveItem"],
+                "query": { "queryString": "lastModifiedTime>@{formatDateTime(addDays(utcNow(),-7),'yyyy-MM-dd')}" },
+                "from": 0,
+                "size": 100,
+                "fields": ["name", "webUrl", "lastModifiedDateTime", "parentReference", "createdBy"]
+              }
+            ]
+          },
+          "ContentType": "application/json"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+
+    "This_weeks_gaps": {
+      "type": "OpenApiConnection",
+      "runAfter": {},
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentLog",
+          "$filter": "Bot eq 'bot25' and Action eq 'knowledge_gap' and Created ge datetime'@{formatDateTime(addDays(utcNow(),-7),'yyyy-MM-dd')}'",
+          "$orderby": "Created desc",
+          "$top": 50
+        }
+      },
+      "description": "Every question the Librarian could not answer from documentation. This is the week's actual work item."
+    },
+
+    "Summarise_the_week": {
+      "type": "JavaScriptCode",
+      "runAfter": { "Files_changed_this_week": ["Succeeded", "Failed"], "This_weeks_gaps": ["Succeeded", "Failed"] },
+      "inputs": {
+        "code": "const a = workflowContext.actions;\nlet hits = [];\ntry { hits = a.Files_changed_this_week.outputs.body.value[0].hitsContainers[0].hits || []; } catch (e) {}\n\n// Group by the top-level client folder, which is the unit anyone actually thinks in.\nconst byFolder = {};\nfor (const h of hits) {\n  const r = h.resource || {};\n  const path = (r.parentReference && r.parentReference.path) || '';\n  const m = path.match(/\\/(?:Shared Documents|Documents|AgentFiles)\\/([^/]+)/);\n  const key = m ? m[1] : 'other';\n  byFolder[key] = (byFolder[key] || 0) + 1;\n}\nconst folders = Object.entries(byFolder).sort((x, y) => y[1] - x[1]);\n\nlet gaps = [];\ntry { gaps = (a.This_weeks_gaps.outputs.body.value || []).map(g => g.Message || ''); } catch (e) {}\n\nreturn {\n  total_files: hits.length,\n  folder_line: folders.length\n    ? folders.map(([k, v]) => `${k} ${v}`).join(', ')\n    : 'nothing changed, or the service account cannot see the folders',\n  // That second clause matters: an empty result from a blind account looks exactly like a\n  // quiet week, and only one of those is good news.\n  gaps,\n  gap_count: gaps.length,\n  suspicious_silence: hits.length === 0\n};"
+      }
+    },
+
+    "Send_the_digest": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Summarise_the_week": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_teams",
+          "operationId": "PostMessageToConversation",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+        },
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Chat with Flow bot",
+          "body/recipient": "@parameters('taasflow_EscalationUser')",
+          "body/messageBody": "<h3>Knowledge digest — week to @{formatDateTime(utcNow(),'d MMM')}</h3><p><b>@{body('Summarise_the_week')?['total_files']} files changed:</b> @{body('Summarise_the_week')?['folder_line']}</p>@{if(equals(body('Summarise_the_week')?['gap_count'], 0), '<p>Nothing went unanswered in #ask this week.</p>', concat('<p><b>', body('Summarise_the_week')?['gap_count'], ' question(s) our documentation could not answer:</b><br>', join(body('Summarise_the_week')?['gaps'], '<br>'), '</p><p>Each one is a short SOP away from never being asked again.</p>'))}@{if(body('Summarise_the_week')?['suspicious_silence'], '<p><b>Zero files found.</b> That is either a genuinely quiet week or the service account has lost read access — worth thirty seconds to check, because a blind Librarian answers \"not documented\" with total confidence.</p>', '')}"
+        }
+      }
+    },
+
+    "Log_the_run": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Send_the_digest": ["Succeeded", "Failed"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "PostItem",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentLog",
+          "item/Title": "bot25b digest",
+          "item/Bot": "bot25b",
+          "item/RunId": "@{workflow().run.name}",
+          "item/Action": "weekly_digest",
+          "item/Status": "@{if(body('Summarise_the_week')?['suspicious_silence'], 'warn', 'ok')}",
+          "item/Message": "files=@{body('Summarise_the_week')?['total_files']} gaps=@{body('Summarise_the_week')?['gap_count']}"
+        }
+      }
+    }
+  },
+  "outputs": {}
+}

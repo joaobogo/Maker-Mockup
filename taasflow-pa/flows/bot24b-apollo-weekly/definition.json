@@ -1,0 +1,162 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 24,
+    "name": "Apollo Outreach Manager (24b — Friday sequence stats)",
+    "class": "PA_PLUS_KEY",
+    "trigger": "Recurrence, Fridays 16:00",
+    "externalKeys": ["taasflow_ApolloApiKey", "taasflow_ClaudeApiKey"],
+    "guardrail": "Reads stats and points at a step. It does not write copy, and it does not touch a sequence."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "Fridays_at_16": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Week",
+        "interval": 1,
+        "timeZone": "Eastern Standard Time",
+        "schedule": { "weekDays": ["Friday"], "hours": ["16"], "minutes": [0] }
+      }
+    }
+  },
+  "actions": {
+    "Fetch_sequences": {
+      "type": "Http",
+      "runAfter": {},
+      "inputs": {
+        "method": "POST",
+        "uri": "https://api.apollo.io/api/v1/emailer_campaigns/search",
+        "headers": { "content-type": "application/json", "x-api-key": "@parameters('taasflow_ApolloApiKey')" },
+        "body": { "per_page": 50, "page": 1 },
+        "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+      }
+    },
+
+    "Build_the_table": {
+      "type": "JavaScriptCode",
+      "runAfter": { "Fetch_sequences": ["Succeeded"] },
+      "inputs": {
+        "code": "// Deterministic. The model gets a table, not a pile of JSON, and never does arithmetic.\nconst campaigns = workflowContext.actions.Fetch_sequences.outputs.body.emailer_campaigns || [];\nconst rate = (n, d) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0);\n\nconst sequences = campaigns\n  .filter(c => c.active !== false)\n  .map(c => {\n    const sent = c.num_total_sent || c.unique_scheduled || 0;\n    const delivered = c.num_delivered != null ? c.num_delivered : sent - (c.bounced_count || 0);\n    return {\n      name: c.name, id: c.id,\n      sent, delivered,\n      opens: c.opened_count || 0,\n      replies: c.replied_count || 0,\n      positives: c.demoed_count || 0,\n      unsubs: c.unsubscribed_count || 0,\n      bounces: c.bounced_count || 0,\n      open_rate: rate(c.opened_count || 0, delivered),\n      reply_rate: rate(c.replied_count || 0, delivered),\n      positive_rate: rate(c.demoed_count || 0, delivered),\n      unsub_rate: rate(c.unsubscribed_count || 0, delivered),\n      bounce_rate: rate(c.bounced_count || 0, sent),\n      // The volume gate lives here, not in the prompt. A rubric can be talked out of a\n      // rule; a boolean computed before the call cannot.\n      judgeable: sent >= 50\n    };\n  });\n\nconst totals = sequences.reduce((a, s) => ({\n  sent: a.sent + s.sent, delivered: a.delivered + s.delivered,\n  opens: a.opens + s.opens, replies: a.replies + s.replies, positives: a.positives + s.positives\n}), { sent: 0, delivered: 0, opens: 0, replies: 0, positives: 0 });\n\nreturn {\n  sequences,\n  judgeable_count: sequences.filter(s => s.judgeable).length,\n  account_avg: {\n    open_rate: rate(totals.opens, totals.delivered),\n    reply_rate: rate(totals.replies, totals.delivered),\n    positive_rate: rate(totals.positives, totals.delivered)\n  },\n  list_quality_flag: sequences.some(s => s.bounce_rate > 5)\n};"
+      }
+    },
+
+    "Enough_volume_to_say_anything": {
+      "type": "If",
+      "runAfter": { "Build_the_table": ["Succeeded"] },
+      "expression": { "and": [{ "greater": ["@body('Build_the_table')?['judgeable_count']", 0] }] },
+      "description": "With nothing above the 50-send gate there is no report to write. Saying so costs nothing; inventing a pattern from twelve sends costs someone a rewrite of copy that was working.",
+      "actions": {
+        "Summarise": {
+          "type": "Http",
+          "runAfter": {},
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.anthropic.com/v1/messages",
+            "headers": {
+              "content-type": "application/json",
+              "anthropic-version": "2023-06-01",
+              "x-api-key": "@parameters('taasflow_ClaudeApiKey')"
+            },
+            "body": {
+              "model": "@parameters('taasflow_ClaudeModel_Judgment')",
+              "max_tokens": 700,
+              "temperature": 0.2,
+              "system": "@parameters('rubric_apollo_weekly')",
+              "messages": [
+                { "role": "user", "content": "@{string(body('Build_the_table'))}" },
+                { "role": "assistant", "content": "{" }
+              ]
+            },
+            "retryPolicy": { "type": "exponential", "count": 2, "interval": "PT10S" }
+          }
+        },
+        "Parse_summary": {
+          "type": "ParseJson",
+          "runAfter": { "Summarise": ["Succeeded"] },
+          "inputs": {
+            "content": "@json(concat('{', body('Summarise')?['content'][0]?['text']))",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "lines": { "type": "array" },
+                "winner": {},
+                "underperformer": {},
+                "suggestion": {},
+                "volume_warning": {},
+                "list_quality_flag": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "Post_to_growth": {
+          "type": "OpenApiConnection",
+          "runAfter": { "Parse_summary": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "PostMessageToChannelV3",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "poster": "Flow bot",
+              "location": "Channel",
+              "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+              "body/recipient/channelId": "@parameters('taasflow_Channel_Growth')",
+              "body/messageBody": "<h3>Outreach — week to @{formatDateTime(utcNow(),'d MMM')}</h3><p>@{join(body('Parse_summary')?['lines'], '<br>')}</p>@{if(equals(coalesce(body('Parse_summary')?['volume_warning'],''),''), '', concat('<p><i>', body('Parse_summary')?['volume_warning'], '</i></p>'))}@{if(body('Build_the_table')?['list_quality_flag'], '<p><b>List quality:</b> bounce rate above 5% on at least one sequence. That is a list problem, not a copy problem — do not rewrite good copy to fix a bad list.</p>', '')}<p><sub>@{body('Build_the_table')?['judgeable_count']} of @{length(body('Build_the_table')?['sequences'])} sequences had enough volume to judge · account avg reply @{body('Build_the_table')?['account_avg']?['reply_rate']}%</sub></p>"
+            }
+          }
+        }
+      },
+      "else": {
+        "actions": {
+          "Say_so_plainly": {
+            "type": "OpenApiConnection",
+            "runAfter": {},
+            "inputs": {
+              "host": {
+                "connectionName": "shared_teams",
+                "operationId": "PostMessageToChannelV3",
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+              },
+              "parameters": {
+                "poster": "Flow bot",
+                "location": "Channel",
+                "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+                "body/recipient/channelId": "@parameters('taasflow_Channel_Growth')",
+                "body/messageBody": "<p><b>Outreach — week to @{formatDateTime(utcNow(),'d MMM')}</b><br>No sequence reached 50 sends this period, so there is nothing here worth drawing a conclusion from. No copy recommendation this week.</p>"
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "Log_the_run": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Enough_volume_to_say_anything": ["Succeeded", "Failed"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "PostItem",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentLog",
+          "item/Title": "bot24b weekly",
+          "item/Bot": "bot24b",
+          "item/RunId": "@{workflow().run.name}",
+          "item/Action": "sequence_stats",
+          "item/Status": "ok",
+          "item/Message": "judgeable=@{body('Build_the_table')?['judgeable_count']}/@{length(body('Build_the_table')?['sequences'])}"
+        }
+      }
+    }
+  },
+  "outputs": {}
+}
