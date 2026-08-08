@@ -1,0 +1,7 @@
+.env
+logs/*
+!logs/.gitkeep
+state/*
+!state/.gitkeep
+/tmp/sweep.json
+*.tmp

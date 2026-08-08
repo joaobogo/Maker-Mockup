@@ -1,0 +1,8 @@
+# taasflow-agents — RAID Updater
+# VPS runs UTC. 10:00 UTC = 07:00 BRT. Six sweeps per weekday, 2h apart.
+# Install with: ./scripts/install.sh --cron   (or paste into `crontab -e`)
+
+0 10,12,14,16,18,20 * * 1-5 cd /home/ubuntu/taasflow-agents && ./scripts/run.sh raid-updater >> /home/ubuntu/taasflow-agents/logs/cron.log 2>&1
+
+# Weekly log rotation, Sunday 03:00 UTC — keeps logs/ from growing forever.
+0 3 * * 0 cd /home/ubuntu/taasflow-agents && for f in logs/*.jsonl logs/*.log; do [ -f "$f" ] && tail -n 5000 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done

@@ -1,0 +1,41 @@
+{
+  "workbook_path": "/me/drive/root:/Documents/FGV_Command_Center_CRM_RAID.xlsx",
+  "owners": ["John", "Fabiana", "Kaio", "Chris", "team"],
+  "tables": {
+    "deliverable": {
+      "tab": "Company Workplan",
+      "table": "tblWorkplan",
+      "columns": ["Client", "Item", "Owner", "Due", "Priority", "Status", "Source", "AddedBy", "AddedAt"],
+      "defaults": { "Status": "Not started", "Priority": "Medium" },
+      "map": { "Item": "item", "Owner": "owner", "Due": "due", "Priority": "priority", "Client": "client", "Source": "source_url" }
+    },
+    "risk": {
+      "tab": "Weekly RAID",
+      "table": "tblWeeklyRAID",
+      "columns": ["Client", "Type", "Description", "Owner", "Raised", "Impact", "Status", "Source", "AddedBy", "AddedAt"],
+      "defaults": { "Status": "Open", "Impact": "TBD", "Type": "Risk" },
+      "map": { "Description": "item", "Owner": "owner", "Client": "client", "Raised": "raised", "Type": "raid_type", "Source": "source_url" }
+    },
+    "issue": {
+      "tab": "Weekly RAID",
+      "table": "tblWeeklyRAID",
+      "columns": ["Client", "Type", "Description", "Owner", "Raised", "Impact", "Status", "Source", "AddedBy", "AddedAt"],
+      "defaults": { "Status": "Open", "Impact": "TBD", "Type": "Issue" },
+      "map": { "Description": "item", "Owner": "owner", "Client": "client", "Raised": "raised", "Type": "raid_type", "Source": "source_url" }
+    },
+    "decision": {
+      "tab": "Weekly RAID",
+      "table": "tblWeeklyRAID",
+      "columns": ["Client", "Type", "Description", "Owner", "Raised", "Impact", "Status", "Source", "AddedBy", "AddedAt"],
+      "defaults": { "Status": "Logged", "Impact": "TBD", "Type": "Decision" },
+      "map": { "Description": "item", "Owner": "owner", "Client": "client", "Raised": "raised", "Type": "raid_type", "Source": "source_url" }
+    },
+    "crm": {
+      "tab": "CRM",
+      "table": "tblCRM",
+      "columns": ["Contact", "Company", "Stage", "NextTouch", "LastTouch", "Owner", "Notes", "Source", "AddedBy", "AddedAt"],
+      "defaults": { "Stage": "Active" },
+      "map": { "Contact": "contact", "Company": "client", "Owner": "owner", "Notes": "item", "NextTouch": "due", "LastTouch": "raised", "Source": "source_url" }
+    }
+  }
+}

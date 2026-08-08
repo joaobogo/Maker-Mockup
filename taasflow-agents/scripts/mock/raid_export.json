@@ -1,0 +1,15 @@
+{
+  "tblWorkplan": [
+    ["Client", "Item", "Owner", "Due", "Priority", "Status", "Source", "AddedBy", "AddedAt"],
+    ["Cogent Law", "Draft the revised SOW for the Q3 retainer", "John", "2026-08-11", "Medium", "In progress", "https://outlook.office.com/mail/id/OLD1", "John", "2026-08-04T09:00:00Z"],
+    ["ESL", "Rebuild the enrolment funnel tracking", "Chris", "2026-08-20", "Low", "Not started", "https://notion.so/old2", "John", "2026-08-01T09:00:00Z"]
+  ],
+  "tblWeeklyRAID": [
+    ["Client", "Type", "Description", "Owner", "Raised", "Impact", "Status", "Source", "AddedBy", "AddedAt"],
+    ["UAE Campaign", "Risk", "Dubai ad account verification may not clear before launch", "Kaio", "2026-08-05", "Launch slips one week", "Open", "https://teams.microsoft.com/l/message/old", "raid-updater", "2026-08-05T10:00:00Z"]
+  ],
+  "tblCRM": [
+    ["Contact", "Company", "Stage", "NextTouch", "LastTouch", "Owner", "Notes", "Source", "AddedBy", "AddedAt"],
+    ["Marina Alves", "Cogent Law", "Active", "2026-08-12", "2026-08-05", "John", "Weekly delivery call", "https://app.attio.com/taasflow/notes/old", "John", "2026-08-05T11:00:00Z"]
+  ]
+}

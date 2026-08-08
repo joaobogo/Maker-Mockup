@@ -1,0 +1,35 @@
+[
+  {
+    "source": "outlook",
+    "id": "mail:AAMkAG001",
+    "ts": "2026-08-07T08:02:00Z",
+    "author": "Daniel Whitcombe",
+    "author_email": "daniel@esl-education.com",
+    "channel": "email",
+    "chat_id": "",
+    "text": "Q3 landing pages — the ESL enrolment page has been returning a 502 since Tuesday afternoon and prospects are dropping. Can someone look today?",
+    "url": "https://outlook.office.com/mail/id/AAMkAG001"
+  },
+  {
+    "source": "outlook",
+    "id": "mail:AAMkAG002",
+    "ts": "2026-08-07T08:40:00Z",
+    "author": "TaaSFlow Digest",
+    "author_email": "noreply@taasflow.com",
+    "channel": "email",
+    "chat_id": "",
+    "text": "Your weekly analytics summary — 14% MoM growth, see attached dashboard. No action needed.",
+    "url": "https://outlook.office.com/mail/id/AAMkAG002"
+  },
+  {
+    "source": "outlook",
+    "id": "mail:AAMkAG003",
+    "ts": "2026-08-07T16:20:00Z",
+    "author": "Priya Raman",
+    "author_email": "priya@northgate-partners.com",
+    "channel": "email",
+    "chat_id": "",
+    "text": "Thanks for the intro call — we liked the approach. Our board meets on the 26th, circle back after that and we can talk scope.",
+    "url": "https://outlook.office.com/mail/id/AAMkAG003"
+  }
+]

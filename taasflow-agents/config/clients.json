@@ -1,0 +1,38 @@
+{
+  "_comment": "Resolve a comms item to a client. Matching order: chat_ids -> notion_pages -> attio_companies -> domains -> keywords -> default.",
+  "default": "FGV Internal",
+  "clients": [
+    {
+      "name": "Cogent Law",
+      "domains": ["cogentlaw.com", "cogentlaw.co.uk"],
+      "chat_ids": [],
+      "attio_companies": ["Cogent Law"],
+      "notion_pages": [],
+      "keywords": ["cogent"]
+    },
+    {
+      "name": "ESL",
+      "domains": ["esl-education.com"],
+      "chat_ids": [],
+      "attio_companies": ["ESL"],
+      "notion_pages": [],
+      "keywords": ["esl", "esl targeting"]
+    },
+    {
+      "name": "UAE Campaign",
+      "domains": [],
+      "chat_ids": [],
+      "attio_companies": [],
+      "notion_pages": [],
+      "keywords": ["uae", "dubai", "abu dhabi"]
+    },
+    {
+      "name": "FGV Internal",
+      "domains": ["fgv.com", "taasflow.com"],
+      "chat_ids": [],
+      "attio_companies": [],
+      "notion_pages": [],
+      "keywords": []
+    }
+  ]
+}

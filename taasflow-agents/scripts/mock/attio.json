@@ -1,0 +1,26 @@
+[
+  {
+    "source": "attio",
+    "id": "attio:note_mock_1",
+    "ts": "2026-08-07T10:30:00Z",
+    "author": "John",
+    "author_email": "",
+    "channel": "call-notes",
+    "chat_id": "",
+    "parent_record": "cogent law",
+    "text": "Cogent Law weekly — agreed to drop the Portuguese variant of the site for now and put that budget into paid search. Marina confirmed on the call.",
+    "url": "https://app.attio.com/taasflow/notes/note_mock_1"
+  },
+  {
+    "source": "attio",
+    "id": "attio:note_mock_2",
+    "ts": "2026-08-07T10:45:00Z",
+    "author": "John",
+    "author_email": "",
+    "channel": "call-notes",
+    "chat_id": "",
+    "parent_record": "esl",
+    "text": "Good call, everyone seemed positive. Nothing else to report.",
+    "url": "https://app.attio.com/taasflow/notes/note_mock_2"
+  }
+]
