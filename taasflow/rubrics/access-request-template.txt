@@ -1,0 +1,67 @@
+access-request-template.txt — v1.0
+Library path: /Rubrics/access-request-template.txt
+
+Not a rubric — a form letter. Read with "Get file content using path" by Bot 16
+(new client setup) and available to Bot 17 as the canonical wording for a
+first-time full request.
+
+Placeholders, substituted in the flow with replace():
+  {{CONTACT_FIRST}}   main contact's first name
+  {{CLIENT}}          client name
+  {{MARKETING}}       marketing@taasflow.com   (AgentState/our-access-emails)
+  {{ADS}}             ads@taasflow.com
+  {{ANALYTICS}}       analytics@taasflow.com
+
+Keep the LSA paragraph. It exists because of a real incident where an account
+sat under a personal Gmail and nobody found out until it blocked work.
+
+==============================================================================
+SUBJECT: Access we need to get started — {{CLIENT}}
+==============================================================================
+
+Hi {{CONTACT_FIRST}},
+
+To get started we need access to the accounts below. Each line has the exact
+path — most take under a minute.
+
+- Google Business Profile
+  Business Profile -> Menu -> Business Profile settings -> People and access ->
+  Add -> invite {{MARKETING}} as Manager
+
+- Google Ads
+  Ads -> Admin -> Access and security -> + -> invite {{ADS}} as Admin
+
+- Local Services Ads
+  LSA dashboard -> Settings -> Account access -> Add user -> {{ADS}} as Admin.
+  If the account currently sits under a personal Gmail, please also move billing
+  and ownership to a company address — otherwise it is tied to one individual and
+  we lose it the day they change roles.
+
+- Google Analytics 4
+  Analytics -> Admin -> Property access management -> + -> {{ANALYTICS}} as Editor
+
+- Google Search Console
+  Settings -> Users and permissions -> Add user -> {{ANALYTICS}} as Full
+
+- Google Tag Manager
+  Admin -> User Management -> + -> {{ANALYTICS}} as Publish
+
+- Meta Business (Facebook + Instagram)
+  Business Settings -> Users -> People -> Invite -> {{MARKETING}}, then assign
+  the Page and the Ad Account with Full control
+
+- Website CMS / hosting
+  Admin -> Users -> Add user -> {{MARKETING}} as Administrator
+
+- DNS / registrar
+  Delegate access to us, or send a temporary read-only login. Tell us the
+  registrar if it is not obvious from the domain.
+
+- Canonical NAP
+  Reply with the exact business name, address and phone number as they should
+  appear everywhere. One authoritative version, in writing — inconsistencies here
+  are the most common cause of local ranking problems, and they are tedious to
+  unpick later.
+
+If any of these sit with someone else on your side, tell me who and I'll ask them
+directly.

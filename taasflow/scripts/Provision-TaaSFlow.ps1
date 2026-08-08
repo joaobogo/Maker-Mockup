@@ -49,10 +49,13 @@ $schema = Get-Content $schemaPath -Raw | ConvertFrom-Json
 # ---------------------------------------------------------------- connect
 Write-Step "Connecting to $SiteUrl"
 Connect-PnPOnline -Url $SiteUrl -Interactive
-Write-Ok "connected as $((Get-PnPContext).Credentials ?? 'interactive user')"
+Write-Ok 'connected'
 
 # ---------------------------------------------------------------- helpers
+# These must be advanced functions: $PSCmdlet (and therefore ShouldProcess /
+# -WhatIf) does not exist inside a plain function.
 function Ensure-List {
+    [CmdletBinding(SupportsShouldProcess)]
     param([string]$Title, [string]$Template)
 
     $existing = Get-PnPList -Identity $Title -ErrorAction SilentlyContinue
@@ -66,6 +69,7 @@ function Ensure-List {
 }
 
 function Ensure-Field {
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [string]   $ListTitle,
         [string]   $Name,
