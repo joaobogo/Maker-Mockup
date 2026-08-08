@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "properties": {
+    "client": { "type": "string" },
+    "decisions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": { "type": "string" },
+          "owner": { "type": "string" },
+          "due": { "type": "string" },
+          "priority": { "type": "string" }
+        },
+        "required": [ "item", "owner", "due", "priority" ]
+      }
+    },
+    "updates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "matches_existing": { "type": "string" },
+          "change": { "type": "string" }
+        },
+        "required": [ "matches_existing", "change" ]
+      }
+    },
+    "recap": { "type": "string" },
+    "risks": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "required": [ "client", "decisions", "actions", "recap", "risks" ]
+}

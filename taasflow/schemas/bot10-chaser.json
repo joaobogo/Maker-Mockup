@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "properties": {
+    "chase": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "conversation_id": { "type": "string" },
+          "to": { "type": "string" },
+          "subject": { "type": "string" },
+          "draft": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": [ "to", "subject", "draft", "reason" ]
+      }
+    },
+    "skip": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "subject": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": [ "subject", "reason" ]
+      }
+    }
+  },
+  "required": [ "chase", "skip" ]
+}

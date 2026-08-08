@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "properties": {
+    "drafts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "client": { "type": "string" },
+          "to": { "type": "string" },
+          "subject": { "type": "string" },
+          "body": { "type": "string" },
+          "assets": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "gap_count": { "type": "integer" }
+        },
+        "required": [ "client", "to", "subject", "body" ]
+      }
+    },
+    "matrix": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "client": { "type": "string" },
+          "missing": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "unverified": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "draft_ready": { "type": "boolean" }
+        },
+        "required": [ "client", "draft_ready" ]
+      }
+    }
+  },
+  "required": [ "drafts", "matrix" ]
+}

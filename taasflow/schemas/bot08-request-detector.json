@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "client": { "type": "string" },
+          "request": { "type": "string" },
+          "suggested_owner": { "type": "string" },
+          "priority": { "type": "string" },
+          "due": { "type": "string" },
+          "source_url": { "type": "string" },
+          "confidence": { "type": "string" },
+          "quote": { "type": "string" }
+        },
+        "required": [ "client", "request", "priority", "source_url", "confidence" ]
+      }
+    }
+  },
+  "required": [ "requests" ]
+}

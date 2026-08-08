@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "balanced": { "type": "boolean" },
+    "callouts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "who": { "type": "string" },
+          "line": { "type": "string" },
+          "move": { "type": "string" },
+          "to": { "type": "string" }
+        },
+        "required": [ "line" ]
+      }
+    }
+  },
+  "required": [ "balanced", "callouts" ]
+}

@@ -1,0 +1,122 @@
+{
+  "_comment": "Canonical schema for every SharePoint list and Excel table Book 2 touches. Consumed by scripts/Provision-TaaSFlow.ps1. Column 'Title' always exists in a SharePoint list and is reused as the natural key where noted.",
+  "site": "https://<tenant>.sharepoint.com/sites/TaaSFlow",
+  "documentLibraries": [
+    {
+      "name": "Rubrics",
+      "purpose": "Every rubric .txt. Read at runtime by 'Get file content using path'.",
+      "versioning": true,
+      "note": "Versioning ON is not optional — it is the rollback for a bad rubric edit."
+    },
+    {
+      "name": "Reports",
+      "purpose": "Bot 12 output, foldered per client: Reports/{client}/{date}-weekly.html"
+    }
+  ],
+  "lists": [
+    {
+      "name": "AgentState",
+      "purpose": "Cursors, mute lists, dedupe hashes, cross-bot handoff keys.",
+      "titleMeans": "the state key, e.g. meeting-tasks-cursor",
+      "columns": [
+        { "name": "Value", "type": "Note", "note": "Multi-line, plain text. Holds ISO timestamps, CSV hash lists, JSON blobs." },
+        { "name": "UpdatedBy", "type": "Text" },
+        { "name": "UpdatedAt", "type": "DateTime" }
+      ]
+    },
+    {
+      "name": "AgentLog",
+      "purpose": "One row per flow run. The only way you find out a bot quietly stopped working.",
+      "titleMeans": "bot name, e.g. meeting-tasks",
+      "columns": [
+        { "name": "RunId", "type": "Text" },
+        { "name": "Status", "type": "Choice", "choices": [ "ok", "failed", "skipped" ] },
+        { "name": "ItemsIn", "type": "Number" },
+        { "name": "ItemsOut", "type": "Number" },
+        { "name": "TokensIn", "type": "Number" },
+        { "name": "TokensOut", "type": "Number" },
+        { "name": "Notes", "type": "Note" },
+        { "name": "RunAt", "type": "DateTime" }
+      ]
+    },
+    {
+      "name": "Clients",
+      "purpose": "The spine. Feeds Bots 7, 8, 11, 12, 13, 16.",
+      "titleMeans": "client name — the exact string every rubric echoes back",
+      "columns": [
+        { "name": "Domains", "type": "Note", "note": "Comma-separated. Used for sender matching." },
+        { "name": "MainContact", "type": "Text" },
+        { "name": "ContactEmail", "type": "Text" },
+        { "name": "Owner", "type": "Text", "note": "Our account owner. Default suggested_owner." },
+        { "name": "OwnerEmail", "type": "Text" },
+        { "name": "TeamsChannelId", "type": "Text", "note": "Bot 7 posts recaps here." },
+        { "name": "TeamsGroupId", "type": "Text" },
+        { "name": "AttioRecordId", "type": "Text" },
+        { "name": "Reports", "type": "Choice", "choices": [ "weekly", "monthly", "none" ], "note": "Bot 12 filters on Reports eq 'weekly'." },
+        { "name": "Services", "type": "Note" },
+        { "name": "StartDate", "type": "DateTime" },
+        { "name": "Status", "type": "Choice", "choices": [ "active", "paused", "offboarded" ] }
+      ]
+    },
+    {
+      "name": "ClientAccess",
+      "purpose": "Bot 17. Seeded per client by Bot 16 with the standard asset set.",
+      "titleMeans": "client name",
+      "columns": [
+        { "name": "Asset", "type": "Choice", "choices": [ "Google Business Profile", "Google Ads", "Google Analytics 4", "Google Search Console", "Google Tag Manager", "Meta Business", "Local Services Ads", "DNS / Registrar", "Website CMS", "Other" ] },
+        { "name": "AccessStatus", "type": "Choice", "choices": [ "granted", "pending", "lost", "unverified" ], "note": "NOT named 'Status' — SharePoint reserves enough words already and 'Status' collides with the Workplan convention." },
+        { "name": "Owner", "type": "Text" },
+        { "name": "LastVerified", "type": "DateTime" },
+        { "name": "Notes", "type": "Note" }
+      ]
+    },
+    {
+      "name": "OnboardingTasks",
+      "purpose": "Template rows Bot 16 copies into tblWorkplan for each new client.",
+      "titleMeans": "task text",
+      "columns": [
+        { "name": "DueOffsetDays", "type": "Number", "note": "Added to the client's StartDate." },
+        { "name": "DefaultOwner", "type": "Choice", "choices": [ "account-owner", "strategy", "delivery", "ops" ] },
+        { "name": "AppliesIf", "type": "Text", "note": "Blank = always. 'local' = only if Services contains local/GBP." },
+        { "name": "SortOrder", "type": "Number" }
+      ]
+    },
+    {
+      "name": "Domains",
+      "purpose": "Feeds Bot 6 (DNS monitoring, Book 1). Bot 16 writes here on day one.",
+      "titleMeans": "domain name",
+      "columns": [
+        { "name": "Client", "type": "Text" },
+        { "name": "Registrar", "type": "Text" },
+        { "name": "ExpiryDate", "type": "DateTime" },
+        { "name": "MonitorDNS", "type": "Boolean" }
+      ]
+    }
+  ],
+  "excelTables": {
+    "_comment": "Excel workbook in SharePoint, tables addressed by name via the Excel Online (Business) connector. Table names must match exactly — the connector resolves by name, not position.",
+    "workbook": "/Shared Documents/Ops/TaaSFlow-RAID.xlsx",
+    "tables": [
+      {
+        "name": "tblWorkplan",
+        "columns": [ "Id", "Client", "Item", "Owner", "Due", "Priority", "Status", "Health", "Source", "AddedBy", "AddedAt", "Notes" ],
+        "note": "Status values in play: open, in-progress, awaiting-approval, blocked, done. Bot 14 keys entirely off awaiting-approval."
+      },
+      {
+        "name": "tblWeeklyRAID",
+        "columns": [ "Id", "Client", "Type", "Item", "Owner", "Impact", "Status", "Source", "AddedBy", "AddedAt" ],
+        "note": "Type: risk | assumption | issue | dependency. Bot 7 writes risks here."
+      },
+      {
+        "name": "tblCRM",
+        "columns": [ "Id", "Company", "Contact", "Email", "Stage", "Owner", "NextStep", "NextStepDue", "LastTouch" ],
+        "note": "Bot 10 filters its candidate list AGAINST the Email column — Bot 4 owns anyone on this tab."
+      },
+      {
+        "name": "tblRanks",
+        "columns": [ "Client", "Keyword", "Position", "PrevPosition", "CheckedAt" ],
+        "note": "Book 3 / Bot 20. Optional input to Bot 12; the report must survive its absence."
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "_comment": "task is nullable — PA Parse JSON fails on null for a typed property unless the type array includes null. Keep the type arrays exactly as written.",
+  "type": "object",
+  "properties": {
+    "category": { "type": "string" },
+    "reason": { "type": "string" },
+    "client": { "type": "string" },
+    "needs_draft": { "type": "boolean" },
+    "draft": { "type": "string" },
+    "task": {
+      "type": [ "object", "null" ],
+      "properties": {
+        "item": { "type": "string" },
+        "owner": { "type": "string" },
+        "due": { "type": "string" }
+      }
+    }
+  },
+  "required": [ "category", "reason", "needs_draft" ]
+}

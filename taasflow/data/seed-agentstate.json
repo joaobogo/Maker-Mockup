@@ -1,0 +1,11 @@
+[
+  { "Title": "meeting-tasks-cursor",     "Value": "", "_note": "ISO UTC. Empty = cold start, flow defaults to now-1d." },
+  { "Title": "request-detector-cursor",  "Value": "", "_note": "ISO UTC. Empty = cold start, flow defaults to now-2h." },
+  { "Title": "seen-hashes",              "Value": "", "_note": "CSV of 22-char hashes, newest first, trimmed to 500. Shared by Bots 1 and 8." },
+  { "Title": "triage-mute",              "Value": "no-reply@,noreply@,notifications@,mailer-daemon@,newsletter@,do-not-reply@,@e.mail.substack.com,@bounce.,calendar-notification@", "_note": "Bot 9 cheap gate. Substring match on sender. Review weekly." },
+  { "Title": "internal-domains",         "Value": "taasflow.com", "_note": "Bot 9 cheap gate: internal sender + not flagged = exit before any model call." },
+  { "Title": "brief-extras",             "Value": "[]", "_note": "JSON array. Bot 14 writes escalations here; Bot 2 (daily brief) reads and clears." },
+  { "Title": "access-standard-assets",   "Value": "Google Business Profile,Google Ads,Google Analytics 4,Google Search Console,Google Tag Manager,Meta Business,Website CMS,DNS / Registrar", "_note": "Bot 16 seeds one ClientAccess row per entry. Add 'Local Services Ads' for local-service clients." },
+  { "Title": "our-access-emails",        "Value": "{\"marketing\":\"marketing@taasflow.com\",\"ads\":\"ads@taasflow.com\",\"analytics\":\"analytics@taasflow.com\"}", "_note": "Injected into access-chase.txt so grant instructions name a real address." },
+  { "Title": "bot-alerts-channel",       "Value": "", "_note": "Teams channel id for every Catch scope. Set once, before you build anything." }
+]

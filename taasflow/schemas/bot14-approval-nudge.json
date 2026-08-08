@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "drafts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "client": { "type": "string" },
+          "to": { "type": "string" },
+          "subject": { "type": "string" },
+          "body": { "type": "string" },
+          "item_ids": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "required": [ "client", "to", "subject", "body" ]
+      }
+    }
+  },
+  "required": [ "drafts" ]
+}

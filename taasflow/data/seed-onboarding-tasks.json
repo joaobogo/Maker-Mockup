@@ -1,0 +1,15 @@
+[
+  { "Title": "Kickoff call scheduled and held", "DueOffsetDays": 3, "DefaultOwner": "account-owner", "AppliesIf": "", "SortOrder": 10 },
+  { "Title": "Access request email sent to main contact", "DueOffsetDays": 1, "DefaultOwner": "account-owner", "AppliesIf": "", "SortOrder": 20 },
+  { "Title": "All access confirmed granted and verified", "DueOffsetDays": 10, "DefaultOwner": "ops", "AppliesIf": "", "SortOrder": 30 },
+  { "Title": "Baseline capture — traffic, rankings, conversions", "DueOffsetDays": 7, "DefaultOwner": "strategy", "AppliesIf": "", "SortOrder": 40 },
+  { "Title": "Analytics + Search Console verified and tagging checked", "DueOffsetDays": 7, "DefaultOwner": "delivery", "AppliesIf": "", "SortOrder": 50 },
+  { "Title": "Conversion tracking configured and test-fired", "DueOffsetDays": 12, "DefaultOwner": "delivery", "AppliesIf": "", "SortOrder": 60 },
+  { "Title": "GBP audit — categories, NAP, photos, services", "DueOffsetDays": 10, "DefaultOwner": "delivery", "AppliesIf": "local", "SortOrder": 70 },
+  { "Title": "Canonical NAP confirmed in writing with client", "DueOffsetDays": 10, "DefaultOwner": "account-owner", "AppliesIf": "local", "SortOrder": 80 },
+  { "Title": "Competitor set agreed with client", "DueOffsetDays": 14, "DefaultOwner": "strategy", "AppliesIf": "", "SortOrder": 90 },
+  { "Title": "Keyword + priority page map drafted", "DueOffsetDays": 14, "DefaultOwner": "strategy", "AppliesIf": "", "SortOrder": 100 },
+  { "Title": "90-day plan presented and approved", "DueOffsetDays": 21, "DefaultOwner": "account-owner", "AppliesIf": "", "SortOrder": 110 },
+  { "Title": "Reporting cadence + recipients confirmed", "DueOffsetDays": 5, "DefaultOwner": "account-owner", "AppliesIf": "", "SortOrder": 120 },
+  { "Title": "Client added to Clients list, Domains list, Teams channel", "DueOffsetDays": 1, "DefaultOwner": "ops", "AppliesIf": "", "SortOrder": 130 }
+]
