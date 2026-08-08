@@ -1,0 +1,186 @@
+{
+  "_comment": "Deliberately dirty copy of the RAID workbook, pinned to RAID_NOW=2026-08-10 (a Monday). Every Stage 1 check has at least one row that should trip it, plus clean rows that must stay quiet. tests/run-tests.sh asserts against this.",
+  "exported_at": "2026-08-10T11:00:00Z",
+  "source": "fixtures/workbook.seeded.json",
+  "tabs": {
+    "Risks": [
+      {
+        "Id": "R-001",
+        "Item": "Client sign-off on the Vega brand kit may slip past the launch window",
+        "Owner": "Fabiana",
+        "Status": "Open",
+        "DueDate": "2026-08-21",
+        "Client": "Vega Foods",
+        "AddedAt": "2026-07-15",
+        "LastModified": "2026-08-07",
+        "Health": ""
+      },
+      {
+        "Id": "R-002",
+        "Item": "Single supplier for DTF transfer film with no qualified backup",
+        "Owner": "",
+        "Status": "Open",
+        "DueDate": "",
+        "Client": "",
+        "AddedAt": "2026-06-30",
+        "LastModified": "2026-07-20",
+        "Health": ""
+      },
+      {
+        "Id": "R-003",
+        "Item": "Norte Atacado contract renewal may not clear before the current term ends",
+        "Owner": "Kaio",
+        "Status": "Monitoring",
+        "DueDate": "2026-07-28",
+        "Client": "Norte Atacado",
+        "AddedAt": "2026-06-20",
+        "LastModified": "2026-08-05",
+        "Health": ""
+      },
+      {
+        "Id": "R-004",
+        "Item": "Heat press maintenance window collides with peak production week",
+        "Owner": "John",
+        "Status": "Open",
+        "DueDate": "2026-09-01",
+        "Client": "",
+        "AddedAt": "2026-07-28",
+        "LastModified": "2026-08-08",
+        "Health": ""
+      }
+    ],
+    "Assumptions": [
+      {
+        "Id": "AS-001",
+        "Item": "Assume the 5-day production turnaround holds through August",
+        "Owner": "John",
+        "Status": "Open",
+        "DueDate": "2026-08-31",
+        "Client": "",
+        "AddedAt": "2026-07-10",
+        "LastModified": "2026-08-04",
+        "Health": ""
+      }
+    ],
+    "Issues": [
+      {
+        "Id": "I-001",
+        "Item": "Vega Foods order 4471 printed with the wrong Pantone on 120 units",
+        "Owner": "",
+        "Status": "Open",
+        "DueDate": "2026-08-12",
+        "Client": "Vega Foods",
+        "AddedAt": "2026-08-04",
+        "LastModified": "2026-08-06",
+        "Health": ""
+      },
+      {
+        "Id": "I-002",
+        "Item": "Checkout page drops the cart on mobile Safari",
+        "Owner": "Kaio",
+        "Status": "In Progress",
+        "DueDate": "2026-08-14",
+        "Client": "",
+        "AddedAt": "2026-08-01",
+        "LastModified": "2026-08-07",
+        "Refs": ["A-004"],
+        "Health": ""
+      }
+    ],
+    "Dependencies": [
+      {
+        "Id": "D-001",
+        "Item": "Vega Foods to deliver final vector logo files before the print run",
+        "Owner": "Fabiana",
+        "Status": "Blocked",
+        "DueDate": "2026-08-03",
+        "Client": "Vega Foods",
+        "AddedAt": "2026-07-18",
+        "LastModified": "2026-07-25",
+        "Health": ""
+      }
+    ],
+    "Actions": [
+      {
+        "Id": "A-004",
+        "Item": "Ship the mobile Safari cart hotfix",
+        "Owner": "Kaio",
+        "Status": "Done",
+        "DueDate": "2026-08-07",
+        "Client": "",
+        "AddedAt": "2026-08-01",
+        "LastModified": "2026-08-07",
+        "Refs": ["I-002"],
+        "Health": ""
+      },
+      {
+        "Id": "A-011",
+        "Item": "Send Norte Atacado the reprint quote",
+        "Owner": "Fabiana",
+        "Status": "Open",
+        "DueDate": "",
+        "Client": "Norte Atacado",
+        "AddedAt": "2026-08-05",
+        "LastModified": "2026-08-06",
+        "Health": ""
+      },
+      {
+        "Id": "A-013",
+        "Item": "Send reprint quote to Norte Atacado for the damaged run",
+        "Owner": "Kaio",
+        "Status": "Open",
+        "DueDate": "2026-08-13",
+        "Client": "Norte Atacado",
+        "AddedAt": "2026-08-06",
+        "LastModified": "2026-08-06",
+        "Health": ""
+      },
+      {
+        "Id": "A-020",
+        "Item": "Order blank hoodies for the Vega Foods pilot",
+        "Owner": "Fabiana",
+        "Status": "Open",
+        "DueDate": "2026-08-18",
+        "Client": "Vega Foods",
+        "AddedAt": "2026-08-05",
+        "LastModified": "2026-08-05",
+        "Health": ""
+      },
+      {
+        "Id": "A-021",
+        "Item": "Order blank hoodies for the Vega Foods reorder",
+        "Owner": "Fabiana",
+        "Status": "Open",
+        "DueDate": "2026-08-25",
+        "Client": "Vega Foods",
+        "AddedAt": "2026-08-05",
+        "LastModified": "2026-08-05",
+        "Health": ""
+      }
+    ],
+    "CRM": [
+      {
+        "Id": "C-001",
+        "Item": "Praia Sul Surf — follow up on the 300-unit quote",
+        "Owner": "Kaio",
+        "Status": "Open",
+        "NextTouch": "2026-07-31",
+        "Client": "Praia Sul Surf",
+        "AddedAt": "2026-07-02",
+        "LastModified": "2026-08-04",
+        "Health": ""
+      },
+      {
+        "Id": "C-002",
+        "Item": "Vega Foods — scope the Q4 uniform program",
+        "Owner": "Fabiana",
+        "Status": "Open",
+        "NextTouch": "2026-08-13",
+        "Client": "Vega Foods",
+        "AddedAt": "2026-07-22",
+        "LastModified": "2026-08-07",
+        "Health": ""
+      }
+    ]
+  }
+}
