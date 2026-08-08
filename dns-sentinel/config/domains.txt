@@ -1,0 +1,9 @@
+# DNS / Domain Sentinel — one domain per line.
+# Blank lines and #-comments ignored. Inline comments (" # ...") ignored too.
+# First run seeds baselines silently; nothing alerts until something changes.
+
+taasflow.com
+highlandernc.com
+mktmovers.com
+
+# add every client domain below

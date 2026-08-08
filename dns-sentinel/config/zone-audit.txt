@@ -1,0 +1,8 @@
+# Domains under FULL zone audit — ANY record change pings you.
+# Use this for domains you own and control. It checks a wider record set
+# (AAAA, SOA, CAA) plus the common subdomains that break email and logins.
+#
+# Rationale: the Aug 6 outage was a zone edit by someone/something with
+# registrar access, and until that's identified every change should page.
+
+taasflow.com

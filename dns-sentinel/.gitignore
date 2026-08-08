@@ -1,0 +1,5 @@
+.env
+state/dns/*
+!state/dns/.gitkeep
+logs/*
+!logs/.gitkeep
