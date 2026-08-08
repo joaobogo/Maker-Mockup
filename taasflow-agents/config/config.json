@@ -1,0 +1,100 @@
+{
+  "workbook_path": "~/taasflow/FGV_Command_Center_CRM_RAID.xlsx",
+
+  "dry_run": true,
+
+  "sheets": {
+    "workplan": "tblWorkplan",
+    "crm": "tblCRM",
+    "synclog": "tblSyncLog"
+  },
+
+  "sheet_aliases": {
+    "workplan": ["tblWorkplan", "Company Workplan", "Workplan", "RAID"],
+    "crm": ["tblCRM", "CRM", "Clients"],
+    "synclog": ["tblSyncLog", "SyncLog", "Sync Log"]
+  },
+
+  "columns": {
+    "workplan": {
+      "ref": "Ref",
+      "client": "Client",
+      "title": "Title",
+      "description": "Description",
+      "owner": "Owner",
+      "due": "Due",
+      "status": "Status",
+      "attio_id": "AttioID",
+      "added_by": "AddedBy",
+      "last_modified": "LastModified"
+    },
+    "crm": {
+      "client": "Client",
+      "attio_record_id": "AttioRecordId",
+      "attio_id": "AttioID"
+    },
+    "synclog": ["Timestamp", "Direction", "ItemRef", "Field", "Old", "New", "RunId"]
+  },
+
+  "status": {
+    "done_values": ["done", "complete", "completed", "closed", "shipped"],
+    "open_default": "Open",
+    "done_default": "Done"
+  },
+
+  "attio": {
+    "base_url": "https://api.attio.com/v2",
+    "api_key_env": "ATTIO_API_KEY",
+    "object": "companies",
+    "object_id": "e06df8dd-b8be-49d1-87c6-b594fcaefb27",
+    "default_assignee": "bc370a49-22ea-496a-ae0a-8b6b23c78bbb",
+
+    "full_scan": true,
+    "modified_window_hours": 24,
+    "page_limit": 500,
+
+    "updatable_fields": ["deadline_at", "is_completed", "linked_records", "assignees"],
+    "_updatable_fields_note": "Attio's PATCH /v2/tasks/{id} does not accept `content`. Field changes where RAID wins but the target is task content (title/description/owner) cannot be written and are routed to the digest instead of being silently dropped. If Attio ever makes content updatable, add \"content\" here and nothing else has to change."
+  },
+
+  "matching": {
+    "title_similarity_threshold": 0.82,
+    "due_proximity_days": 7,
+    "digest_floor": 0.5,
+    "_digest_floor_note": "A pair only reaches the digest if the titles are related at all -- max(ordered similarity, content-word overlap) >= this. Without it, 'same client + nearby due date' alone drags unrelated work into the digest every night."
+  },
+
+  "conflict_rules": {
+    "status": "attio",
+    "title": "raid",
+    "description": "raid",
+    "due": "raid",
+    "owner": "raid_unless_blank",
+    "delete": "none"
+  },
+
+  "create": {
+    "for_done_rows": false,
+    "_for_done_rows_note": "An unpaired RAID row that is already closed does not need a task opening in Attio. Set true to mirror everything regardless."
+  },
+
+  "import": {
+    "ref_prefix": "SYNC-",
+    "added_by": "sync",
+    "include_done": true
+  },
+
+  "compare_description": false,
+  "_compare_description_note": "Attio task content is a composed blob (title + context + Owner/Deliverable/Done-when/RAID fields). Diffing it against the RAID Description cell produces permanent churn, so description is authoritative at creation time only. Set true if you move description into a dedicated Attio attribute.",
+
+  "notify": {
+    "channels": ["stdout", "file"],
+    "slack_webhook_env": "SLACK_WEBHOOK_URL",
+    "dm": "John"
+  },
+
+  "paths": {
+    "state_dir": "state",
+    "export": "/tmp/sync-input.json"
+  }
+}

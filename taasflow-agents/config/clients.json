@@ -1,0 +1,60 @@
+{
+  "_comment": "Client header string (as it appears inside the [A-### · CLIENT] prefix of an Attio task) -> Attio record. Verified entries were resolved against the live FGV workspace on 2026-08-08. Add the remaining clients with: ./scripts/run.sh bootstrap-clients",
+
+  "object": "companies",
+  "object_id": "e06df8dd-b8be-49d1-87c6-b594fcaefb27",
+
+  "clients": {
+    "HIGHLANDER": {
+      "record_id": "dfb11709-d4b7-47f7-890c-01cf3c4df49b",
+      "record_name": "Highlander Building Services",
+      "verified": true,
+      "aliases": ["HIGHLANDER BUILDING SERVICES", "HIGHLANDER ROOFING", "HG", "HI"]
+    },
+    "MARKET MOVERS / COGENT LAW": {
+      "record_id": "f536dde7-60ca-4e60-9bcf-170a1b6adb2d",
+      "record_name": "Cogent Law Group",
+      "verified": true,
+      "aliases": ["COGENT LAW", "COGENT LAW GROUP", "COGENT", "CP"]
+    },
+    "ESL / EQUIPPING ELLS": {
+      "record_id": "9e3fd4ae-2fd0-4414-9036-bdc35e548f73",
+      "record_name": "Equipping ELLs",
+      "verified": true,
+      "aliases": ["EQUIPPING ELLS", "ESL", "ELL"]
+    },
+    "FLOW COMPANIES": {
+      "record_id": "83d0208b-29ab-452d-8a5d-7ff07f8c7598",
+      "record_name": "Bobs Masters",
+      "verified": false,
+      "aliases": ["FLOW", "FGV", "CP"],
+      "warning": "The record this points at is an auto-created website form submission (taasflow.com / 'Book a call'), name 'Bobs Masters' -- not a curated company record. 8 live tasks already link here. Confirm the intended Flow Companies record before trusting this mapping; sync will still resolve it but flags it as unverified."
+    },
+
+    "MARKET MOVERS": {
+      "record_id": null,
+      "record_name": null,
+      "verified": false,
+      "aliases": ["MM"],
+      "warning": "Agency-level bucket. Live tasks tagged bare 'MARKET MOVERS' link to Cogent Law Group, which is a sub-account, not the agency. Left unmapped deliberately: unmapped clients create unlinked tasks rather than tasks linked to the wrong record."
+    },
+    "MARKET MOVERS / ELDER LAW COLLEGE": {
+      "record_id": null,
+      "record_name": null,
+      "verified": false,
+      "aliases": ["ELDER LAW COLLEGE", "ELC"]
+    },
+    "MARKET MOVERS / BEYOND THE BOOKS": {
+      "record_id": null,
+      "record_name": null,
+      "verified": false,
+      "aliases": ["BEYOND THE BOOKS", "BTB"]
+    },
+    "MARKET MOVERS / SOLKOFF": {
+      "record_id": null,
+      "record_name": null,
+      "verified": false,
+      "aliases": ["SOLKOFF"]
+    }
+  }
+}
