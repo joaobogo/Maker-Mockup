@@ -1,0 +1,594 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_sharepointonline": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_sharepointonline"
+        }
+      },
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_teams"
+        }
+      },
+      "shared_excelonlinebusiness": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_excelonlinebusiness"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "taas_WorkbookPath": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_WorkbookPath"
+          },
+          "description": "Path to the RAID workbook",
+          "defaultValue": ""
+        },
+        "taas_SiteUrl": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_SiteUrl"
+          },
+          "description": "TaaSFlow-Agents SharePoint site URL",
+          "defaultValue": ""
+        },
+        "taas_JohnUpn": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_JohnUpn"
+          },
+          "description": "John's UPN for Teams DMs",
+          "defaultValue": ""
+        }
+      },
+      "triggers": {
+        "manual": {
+          "type": "Request",
+          "kind": "Button",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "title": "Items to commit (e.g. 1,3)",
+                  "type": "string",
+                  "x-ms-dynamically-added": true
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "484493e3-4ba1-598a-ad1e-2f144995ebc1"
+          }
+        }
+      },
+      "actions": {
+        "Try": {
+          "type": "Scope",
+          "actions": {
+            "Init_CommittedIdx": {
+              "type": "InitializeVariable",
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "CommittedIdx",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "bd0ab778-0589-5ef1-b87f-f4bf402c2e6f"
+              }
+            },
+            "Init_Committed": {
+              "type": "InitializeVariable",
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "Committed",
+                    "type": "array",
+                    "value": []
+                  }
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "29c9c700-d573-5c36-bc33-189d7a21c8f2"
+              },
+              "runAfter": {
+                "Init_CommittedIdx": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Get_queue": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "GetItems",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentState",
+                  "$filter": "Title eq 'raid-updater-queue'",
+                  "$top": 1
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "b5c9c293-3eae-5020-87b0-35de476a289c"
+              },
+              "runAfter": {
+                "Init_Committed": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Queue": {
+              "type": "Compose",
+              "inputs": "@json(coalesce(first(body('Get_queue')?['value'])?['Value'], '[]'))",
+              "metadata": {
+                "operationMetadataId": "d40f18d1-f276-5f93-8ded-48d41afed87b"
+              },
+              "runAfter": {
+                "Get_queue": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Indices": {
+              "type": "Compose",
+              "inputs": "@split(replace(replace(toLower(trim(coalesce(triggerBody()?['text'], ''))), 'commit', ''), ' ', ''), ',')",
+              "metadata": {
+                "operationMetadataId": "64a92f76-a57c-5968-8447-1c1cfb72b797"
+              },
+              "runAfter": {
+                "Queue": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "For_each_index": {
+              "type": "Foreach",
+              "foreach": "@outputs('Indices')",
+              "actions": {
+                "Idx": {
+                  "type": "Compose",
+                  "inputs": "@{sub(int(trim(items('For_each_index'))), 1)}",
+                  "metadata": {
+                    "operationMetadataId": "a90e75af-4571-52e0-b387-97e92d0250b8"
+                  }
+                },
+                "If_in_range": {
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "greaterOrEquals": [
+                          "@int(outputs('Idx'))",
+                          0
+                        ]
+                      },
+                      {
+                        "less": [
+                          "@int(outputs('Idx'))",
+                          "@length(outputs('Queue'))"
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "Row": {
+                      "type": "Compose",
+                      "inputs": "@outputs('Queue')[int(outputs('Idx'))]",
+                      "metadata": {
+                        "operationMetadataId": "5e892447-6027-5f46-872d-965b9f2becad"
+                      }
+                    },
+                    "Switch_table": {
+                      "type": "Switch",
+                      "expression": "@outputs('Row')?['table']",
+                      "cases": {
+                        "Workplan": {
+                          "case": "tblWorkplan",
+                          "actions": {
+                            "Commit_workplan": {
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "host": {
+                                  "connectionName": "shared_excelonlinebusiness",
+                                  "operationId": "PostItem",
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                                },
+                                "parameters": {
+                                  "source": "me",
+                                  "drive": "REPLACE_DRIVE_ID",
+                                  "file": "@parameters('taas_WorkbookPath')",
+                                  "table": "tblWorkplan",
+                                  "item": {
+                                    "RowID": "@{guid()}",
+                                    "Client": "@{outputs('Row')?['client']}",
+                                    "Item": "@{outputs('Row')?['item']}",
+                                    "Owner": "@{outputs('Row')?['owner']}",
+                                    "Due": "@{outputs('Row')?['due']}",
+                                    "Priority": "@{outputs('Row')?['priority']}",
+                                    "Status": "Open",
+                                    "Source": "@{outputs('Row')?['source']}",
+                                    "AddedBy": "raid-updater-commit",
+                                    "AddedAt": "@{utcNow()}"
+                                  }
+                                },
+                                "authentication": "@parameters('$authentication')"
+                              },
+                              "metadata": {
+                                "operationMetadataId": "23057d18-5f65-5f4a-8749-11d4a5d409c9"
+                              }
+                            }
+                          }
+                        },
+                        "WeeklyRAID": {
+                          "case": "tblWeeklyRAID",
+                          "actions": {
+                            "Commit_weekly": {
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "host": {
+                                  "connectionName": "shared_excelonlinebusiness",
+                                  "operationId": "PostItem",
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                                },
+                                "parameters": {
+                                  "source": "me",
+                                  "drive": "REPLACE_DRIVE_ID",
+                                  "file": "@parameters('taas_WorkbookPath')",
+                                  "table": "tblWeeklyRAID",
+                                  "item": {
+                                    "RowID": "@{guid()}",
+                                    "Client": "@{outputs('Row')?['client']}",
+                                    "Item": "@{outputs('Row')?['item']}",
+                                    "Owner": "@{outputs('Row')?['owner']}",
+                                    "Due": "@{outputs('Row')?['due']}",
+                                    "Priority": "@{outputs('Row')?['priority']}",
+                                    "Status": "Open",
+                                    "Source": "@{outputs('Row')?['source']}",
+                                    "AddedBy": "raid-updater-commit",
+                                    "AddedAt": "@{utcNow()}"
+                                  }
+                                },
+                                "authentication": "@parameters('$authentication')"
+                              },
+                              "metadata": {
+                                "operationMetadataId": "15b4c76e-52aa-541b-a89d-9b3c3a2cbd9d"
+                              }
+                            }
+                          }
+                        },
+                        "CRM": {
+                          "case": "tblCRM",
+                          "actions": {
+                            "Commit_crm": {
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "host": {
+                                  "connectionName": "shared_excelonlinebusiness",
+                                  "operationId": "PostItem",
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                                },
+                                "parameters": {
+                                  "source": "me",
+                                  "drive": "REPLACE_DRIVE_ID",
+                                  "file": "@parameters('taas_WorkbookPath')",
+                                  "table": "tblCRM",
+                                  "item": {
+                                    "RowID": "@{guid()}",
+                                    "Client": "@{outputs('Row')?['client']}",
+                                    "Item": "@{outputs('Row')?['item']}",
+                                    "Owner": "@{outputs('Row')?['owner']}",
+                                    "Due": "@{outputs('Row')?['due']}",
+                                    "Priority": "@{outputs('Row')?['priority']}",
+                                    "Status": "Open",
+                                    "Source": "@{outputs('Row')?['source']}",
+                                    "AddedBy": "raid-updater-commit",
+                                    "AddedAt": "@{utcNow()}"
+                                  }
+                                },
+                                "authentication": "@parameters('$authentication')"
+                              },
+                              "metadata": {
+                                "operationMetadataId": "927b0406-0c1c-5902-9a8f-6a9abe35bda9"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "default": {
+                        "actions": {}
+                      },
+                      "metadata": {
+                        "operationMetadataId": "285a5b9c-31bf-56a8-a00b-98f936da1b7a"
+                      },
+                      "runAfter": {
+                        "Row": [
+                          "Succeeded"
+                        ]
+                      }
+                    },
+                    "Mark_committed": {
+                      "type": "AppendToArrayVariable",
+                      "inputs": {
+                        "name": "CommittedIdx",
+                        "value": "@int(outputs('Idx'))"
+                      },
+                      "metadata": {
+                        "operationMetadataId": "5052b379-6bb0-5414-a9b5-c6bf99ed2e3d"
+                      },
+                      "runAfter": {
+                        "Switch_table": [
+                          "Succeeded"
+                        ]
+                      }
+                    },
+                    "Record_name": {
+                      "type": "AppendToArrayVariable",
+                      "inputs": {
+                        "name": "Committed",
+                        "value": "@{outputs('Row')?['item']}"
+                      },
+                      "metadata": {
+                        "operationMetadataId": "1d7e0280-abad-56c9-94ce-86b18a2d6f88"
+                      },
+                      "runAfter": {
+                        "Mark_committed": [
+                          "Succeeded"
+                        ]
+                      }
+                    }
+                  },
+                  "metadata": {
+                    "operationMetadataId": "10b06aa4-4134-5646-b5c8-a0771f9c4a68"
+                  },
+                  "runAfter": {
+                    "Idx": [
+                      "Succeeded"
+                    ]
+                  }
+                }
+              },
+              "metadata": {
+                "operationMetadataId": "42095671-e900-5384-b5c8-f3dbee52c987"
+              },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "repetitions": 1
+                }
+              },
+              "runAfter": {
+                "Indices": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Filter_remaining_idx": {
+              "type": "Query",
+              "inputs": {
+                "from": "@range(0, length(outputs('Queue')))",
+                "where": "@not(contains(variables('CommittedIdx'), item()))"
+              },
+              "metadata": {
+                "operationMetadataId": "18e8f523-ba3c-5283-8e20-95b5e25e2cc5"
+              },
+              "runAfter": {
+                "For_each_index": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Build_remaining": {
+              "type": "Select",
+              "inputs": {
+                "from": "@body('Filter_remaining_idx')",
+                "select": "@outputs('Queue')[item()]"
+              },
+              "metadata": {
+                "operationMetadataId": "7130e586-26b2-5770-bf6b-47e4842ebaef"
+              },
+              "runAfter": {
+                "Filter_remaining_idx": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Save_queue": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PatchItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentState",
+                  "id": "@{first(body('Get_queue')?['value'])?['ID']}",
+                  "item": {
+                    "Title": "raid-updater-queue",
+                    "Value": "@{string(body('Build_remaining'))}"
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "8d8a0772-d3a1-5458-873d-fb536163b05a"
+              },
+              "runAfter": {
+                "Build_remaining": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Confirm": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Chat with Flow bot",
+                  "body/recipient": "@parameters('taas_JohnUpn')",
+                  "body/messageBody": "@{concat('Committed ', string(length(variables('Committed'))), ':\n', join(variables('Committed'), '\n'), '\n\n', string(length(body('Build_remaining'))), ' left in the queue.')}"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "15c7e5ce-6eb7-5369-a73f-13c6ff5278e2"
+              },
+              "runAfter": {
+                "Save_queue": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Log_ok": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PostItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentLog",
+                  "item": {
+                    "Title": "BOT-01b",
+                    "RunAt": "@{utcNow()}",
+                    "Status": "ok",
+                    "Summary": "@{concat('committed ', string(length(variables('Committed'))), ', remaining ', string(length(body('Build_remaining'))))}"
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "9ddad1c2-5acd-5fe7-8dd1-07454c6627de"
+              },
+              "runAfter": {
+                "Confirm": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "21cf1aee-d20c-56c5-8a88-3762d62fd7ad"
+          }
+        },
+        "Catch": {
+          "type": "Scope",
+          "actions": {
+            "Notify_failure": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Chat with Flow bot",
+                  "body/recipient": "@parameters('taas_JohnUpn')",
+                  "body/messageBody": "@{concat('\u26a0\ufe0f ', 'BOT-01b Commit', ' failed\n', string(result('Try')[0]?['error']?['message']))}"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "bc5f8720-1fe1-5b05-aa54-67e6b0d3a61e"
+              }
+            },
+            "Log_failure": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PostItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentLog",
+                  "item": {
+                    "Title": "BOT-01b",
+                    "RunAt": "@{utcNow()}",
+                    "Status": "failed",
+                    "Summary": "@{substring(string(result('Try')), 0, min(3000, length(string(result('Try')))))}"
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "d2cbfc55-55a1-5732-8039-f70362fa8b32"
+              },
+              "runAfter": {
+                "Notify_failure": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "f7dff711-3f0e-535e-9d70-d7649d736a63"
+          },
+          "runAfter": {
+            "Try": [
+              "Failed",
+              "TimedOut"
+            ]
+          }
+        },
+        "Terminate_failed": {
+          "type": "Terminate",
+          "inputs": {
+            "runStatus": "Failed"
+          },
+          "metadata": {
+            "operationMetadataId": "162b440a-396f-57e6-b8c8-3c67d7932ec5"
+          },
+          "runAfter": {
+            "Catch": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}

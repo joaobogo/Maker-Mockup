@@ -22,7 +22,7 @@ taasflow-agents/
 ## Read this before you import
 
 **The zip is an accelerator, not a finished install.** It gives you the
-skeleton of all seven flows — triggers on the right schedules in the right
+skeleton of all ten flows — triggers on the right schedules in the right
 timezone, Try/Catch/Terminate wiring, the Claude HTTP calls with their
 timeouts and retry policies, every expression, every Parse JSON schema,
 concurrency-1 on every write loop. That is the tedious 80%, and it is
@@ -64,12 +64,15 @@ state you then have to repair action by action.
 | 1 | **BOT-06 DNS Sentinel** + 06b | No model call, no Excel, no state to corrupt. Proves SharePoint state and the Teams alert path. Pays for itself the first time it fires. |
 | 2 | **BOT-02 Command Center Brief** | Simplest yellow bot: read six sources, one call, one post, zero writes. Proves the F3 Claude pattern. |
 | 3 | **BOT-03 Weekly RAID Review** | Deterministic filters plus one call. Read-mostly. |
-| 4 | **BOT-01 RAID Updater** | The flagship, and the first one that writes to the workbook. |
+| 4 | **BOT-01 RAID Updater** + 01b | The flagship, and the first one that writes to the workbook. |
 | 5 | **BOT-04 CRM Follow-Up** | Needs `voice.txt` filled in first. |
-| 6 | **BOT-05 RAID ⇄ Attio Sync** | Week 2. Two-way writes; run it against a copy of the workbook for three nights. |
+| 6 | **BOT-05 RAID ⇄ Attio Sync** + 05b | Week 2. Two-way writes; run it against a copy of the workbook for three nights. |
+
+BOT-02m can go on whenever BOT-02 is working — it is the same flow with a
+button trigger.
 
 Every flow imports **off** (`StateCode 0`). That is deliberate — turning on
-all seven at once means seven simultaneous first runs against unverified
+all ten at once means ten simultaneous first runs against unverified
 placeholders.
 
 ---
@@ -169,28 +172,38 @@ operation ids — only Power Automate can, at import time.
 
 ---
 
-## Included in the package
+## The ten flows
 
 | Flow | Trigger |
 |---|---|
 | BOT-01 RAID Updater | every 2h, 08–18, Mon–Fri |
+| BOT-01b Commit | button — `commit 1,3` handler |
 | BOT-02 Command Center Brief | 07:30 Mon–Fri |
+| BOT-02m Brief on demand | button — same actions, same rubric |
 | BOT-03 Weekly RAID Review | Monday 08:00 |
 | BOT-04 CRM Follow-Up | 08:30 Mon–Fri |
 | BOT-05 RAID ⇄ Attio Sync | daily 23:00 |
+| BOT-05b Sync Commit | button — approves queued `ask` items |
 | BOT-06 DNS Sentinel | every 30 min |
-| BOT-06b Accept DNS Baseline | manual (mobile app button) |
+| BOT-06b Accept DNS Baseline | button — one tap after an intentional change |
 
 All Brasilia time, set in the trigger. No UTC arithmetic anywhere.
 
-**Not in the package**, specced in the docs, build in the designer:
+### One deliberate deviation from the build book
 
-- **BOT-01b Commit** — the `commit 1,3` reply handler. Its trigger depends
-  on how your Flow bot thread is set up, which is a choice the zip cannot
-  make for you. [Spec](docs/01-raid-updater.md#bot-01b--commit).
-- **BOT-05b Commit** — a copy of 01b pointed at `attio-sync-ask-queue`.
-- **BOT-02m Brief (on demand)** — copy BOT-02, swap the trigger for
-  *Manually trigger a flow*. Gives you the mobile button.
+The book has John replying `commit 1,3` in the Flow bot thread. The two
+commit flows use a **button with a text input** instead.
+
+Teams' *When a new chat message is added* trigger does not reliably fire on
+replies in the Flow bot conversation, and a commit flow that silently never
+runs loses the queued items with no error anywhere — the worst available
+failure mode. The button works from the same phone in the same moment, with
+no chat-id plumbing, and it matches BOT-06b which the book already specs as a
+mobile button.
+
+If you confirm the chat trigger fires in your tenant, swapping it in is a
+two-minute change and nothing below the trigger moves.
+[Details](docs/01-raid-updater.md#bot-01b--commit).
 
 ---
 

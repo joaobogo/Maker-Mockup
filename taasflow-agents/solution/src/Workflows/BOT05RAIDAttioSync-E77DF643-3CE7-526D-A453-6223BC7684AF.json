@@ -588,6 +588,39 @@
                               },
                               "item": {
                                 "type": "string"
+                              },
+                              "action": {
+                                "type": "string"
+                              },
+                              "rowId": {
+                                "type": "string"
+                              },
+                              "attioId": {
+                                "type": "string"
+                              },
+                              "table": {
+                                "type": "string"
+                              },
+                              "client": {
+                                "type": "string"
+                              },
+                              "item_text": {
+                                "type": "string"
+                              },
+                              "owner": {
+                                "type": "string"
+                              },
+                              "due": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "assignee": {
+                                "type": "string"
+                              },
+                              "deadline_at": {
+                                "type": "string"
                               }
                             }
                           }

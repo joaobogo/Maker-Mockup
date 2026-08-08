@@ -767,7 +767,25 @@
                           "reason": {
                             "type": "string"
                           },
+                          "table": {
+                            "type": "string"
+                          },
+                          "client": {
+                            "type": "string"
+                          },
                           "item": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "due": {
+                            "type": "string"
+                          },
+                          "priority": {
+                            "type": "string"
+                          },
+                          "source": {
                             "type": "string"
                           }
                         }

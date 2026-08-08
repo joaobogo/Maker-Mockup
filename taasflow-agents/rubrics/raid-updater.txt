@@ -122,13 +122,29 @@ Never infer a date from today's date. Always from the message timestamp.
       }
     ],
     "queue": [
-      { "reason": "why this needs a human", "item": "one-line description" }
+      {
+        "reason":   "why this needs a human — shown next to the number",
+        "table":    "tblWorkplan" | "tblWeeklyRAID" | "tblCRM",
+        "client":   "",
+        "item":     "",
+        "owner":    "",
+        "due":      "YYYY-MM-DD" | "",
+        "priority": "High" | "Medium" | "Low",
+        "source":   ""
+      }
     ]
   }
 
 No markdown, no code fences, no prose before or after. If nothing qualifies,
 return {"add": [], "queue": []} — an empty run is a perfectly good run and
 happens most of the time.
+
+**A `queue` entry is a complete row plus a reason.** Fill every field exactly
+as you would for `add` — John replies `commit 1,3` and those rows are written
+verbatim, with no second pass and no chance to fill in a blank you left. A
+queue entry with an empty `table` cannot be written at all and is silently
+dropped. `reason` is the only extra field, and it is the one line he reads
+before deciding.
 
 `item` is written as an imperative the owner can act on: "Send revised
 sitemap to Acme" — not "Sitemap discussion" and not "John said he would send

@@ -540,11 +540,18 @@ def recurrence(frequency, interval, schedule=None, timezone=TZ):
 
 
 def manual_trigger(fields=None):
+    """Button trigger with text inputs.
+
+    Power Automate names button inputs text, text_1, text_2 ... regardless of
+    their display label, and that is how triggerBody() addresses them. The
+    label lives in `title`.
+    """
     props = {}
     required = []
-    for f in fields or []:
-        props[f] = {"title": f, "type": "string", "x-ms-dynamically-added": True}
-        required.append(f)
+    for i, f in enumerate(fields or []):
+        key = "text" if i == 0 else "text_%d" % i
+        props[key] = {"title": f, "type": "string", "x-ms-dynamically-added": True}
+        required.append(key)
     return {
         "manual": {
             "type": "Request",
@@ -615,13 +622,21 @@ ADD_SCHEMA = {
                 "required": ["table", "item"],
             },
         },
+        # A queue entry is a complete row plus a reason: `commit 1,3` writes
+        # it verbatim, with no second pass to fill in a blank.
         "queue": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
                     "reason": {"type": "string"},
+                    "table": {"type": "string"},
+                    "client": {"type": "string"},
                     "item": {"type": "string"},
+                    "owner": {"type": "string"},
+                    "due": {"type": "string"},
+                    "priority": {"type": "string"},
+                    "source": {"type": "string"},
                 },
             },
         },
@@ -1880,6 +1895,7 @@ SYNC_SCHEMA = {
                 },
             },
         },
+        # Every ask must be executable: `commit 2` runs it exactly as written.
         "ask": {
             "type": "array",
             "items": {
@@ -1887,6 +1903,17 @@ SYNC_SCHEMA = {
                 "properties": {
                     "reason": {"type": "string"},
                     "item": {"type": "string"},
+                    "action": {"type": "string"},
+                    "rowId": {"type": "string"},
+                    "attioId": {"type": "string"},
+                    "table": {"type": "string"},
+                    "client": {"type": "string"},
+                    "item_text": {"type": "string"},
+                    "owner": {"type": "string"},
+                    "due": {"type": "string"},
+                    "title": {"type": "string"},
+                    "assignee": {"type": "string"},
+                    "deadline_at": {"type": "string"},
                 },
             },
         },
@@ -2524,10 +2551,436 @@ def bot06b():
 
 
 # ==========================================================================
+# Commit flows — the `commit 1,3` half of Bots 1 and 5
+# ==========================================================================
+#
+# Trigger is a button with a text input rather than a Teams chat trigger.
+# The build book describes replying "commit 1,3" in the Flow bot thread, and
+# that reads better, but "When a new chat message is added" does not reliably
+# fire on replies in the Flow bot conversation — and a commit flow that
+# silently never runs loses the queued items with no error anywhere. The
+# button works from the same phone, in the same moment, with no chat-id
+# plumbing. Swap the trigger later if you confirm the chat trigger fires;
+# nothing below the trigger changes.
+
+COMMIT_INPUT = "@{coalesce(triggerBody()?['text'], '')}"
+
+
+def parse_indices(name):
+    """'commit 1,3' / '1, 3' / '2' -> ['1','3'] — 1-based, as typed."""
+    return compose(
+        name,
+        "@split(replace(replace(toLower(trim(coalesce(triggerBody()?['text'], ''))), 'commit', ''), ' ', ''), ',')",
+    )
+
+
+def remainder_actions(queue_expr, after_name):
+    """Rebuild the queue without the committed entries.
+
+    Filter array cannot see an index, so filter over range() and map back.
+    Rewriting the queue is what stops a second `commit 1` double-writing.
+    """
+    return {
+        "Filter_remaining_idx": after(
+            query(
+                "Filter_remaining_idx",
+                "@range(0, length(%s))" % queue_expr,
+                "@not(contains(variables('CommittedIdx'), item()))",
+            ),
+            {after_name: ["Succeeded"]},
+        ),
+        "Build_remaining": after(
+            select(
+                "Build_remaining",
+                "@body('Filter_remaining_idx')",
+                "@%s[item()]" % queue_expr,
+            ),
+            {"Filter_remaining_idx": ["Succeeded"]},
+        ),
+    }
+
+
+def bot01b():
+    row = {
+        "RowID": "@{guid()}",
+        "Client": "@{outputs('Row')?['client']}",
+        "Item": "@{outputs('Row')?['item']}",
+        "Owner": "@{outputs('Row')?['owner']}",
+        "Due": "@{outputs('Row')?['due']}",
+        "Priority": "@{outputs('Row')?['priority']}",
+        "Status": "Open",
+        "Source": "@{outputs('Row')?['source']}",
+        "AddedBy": "raid-updater-commit",
+        "AddedAt": "@{utcNow()}",
+    }
+
+    per_index = {
+        "Idx": compose(
+            "Idx", "@{sub(int(trim(items('For_each_index'))), 1)}"
+        ),
+        # `commit 9` against a 3-item queue must not fail the flow.
+        "If_in_range": after(
+            condition(
+                "If_in_range",
+                {
+                    "and": [
+                        {"greaterOrEquals": ["@int(outputs('Idx'))", 0]},
+                        {
+                            "less": [
+                                "@int(outputs('Idx'))",
+                                "@length(outputs('Queue'))",
+                            ]
+                        },
+                    ]
+                },
+                actions={
+                    "Row": compose("Row", "@outputs('Queue')[int(outputs('Idx'))]"),
+                    "Switch_table": after(
+                        {
+                            "type": "Switch",
+                            "expression": "@outputs('Row')?['table']",
+                            "cases": {
+                                "Workplan": {
+                                    "case": "tblWorkplan",
+                                    "actions": {
+                                        "Commit_workplan": excel_add(
+                                            "Commit_workplan", "tblWorkplan", row
+                                        )
+                                    },
+                                },
+                                "WeeklyRAID": {
+                                    "case": "tblWeeklyRAID",
+                                    "actions": {
+                                        "Commit_weekly": excel_add(
+                                            "Commit_weekly", "tblWeeklyRAID", row
+                                        )
+                                    },
+                                },
+                                "CRM": {
+                                    "case": "tblCRM",
+                                    "actions": {
+                                        "Commit_crm": excel_add(
+                                            "Commit_crm", "tblCRM", row
+                                        )
+                                    },
+                                },
+                            },
+                            # A queue entry with an empty table cannot be
+                            # written; it stays in the queue rather than
+                            # landing in the wrong one.
+                            "default": {"actions": {}},
+                            "metadata": meta("Switch_table"),
+                        },
+                        {"Row": ["Succeeded"]},
+                    ),
+                    "Mark_committed": after(
+                        append_var(
+                            "Mark_committed", "CommittedIdx", "@int(outputs('Idx'))"
+                        ),
+                        {"Switch_table": ["Succeeded"]},
+                    ),
+                    "Record_name": after(
+                        append_var(
+                            "Record_name", "Committed", "@{outputs('Row')?['item']}"
+                        ),
+                        {"Mark_committed": ["Succeeded"]},
+                    ),
+                },
+            ),
+            {"Idx": ["Succeeded"]},
+        ),
+    }
+
+    try_actions = {
+        "Init_CommittedIdx": init_var(
+            "Init_CommittedIdx", "CommittedIdx", "array", []
+        ),
+        "Init_Committed": after(
+            init_var("Init_Committed", "Committed", "array", []),
+            {"Init_CommittedIdx": ["Succeeded"]},
+        ),
+        "Get_queue": after(
+            spo_get_items(
+                "Get_queue", "AgentState", "Title eq 'raid-updater-queue'", 1
+            ),
+            {"Init_Committed": ["Succeeded"]},
+        ),
+        "Queue": after(
+            compose(
+                "Queue",
+                "@json(coalesce(first(body('Get_queue')?['value'])?['Value'], '[]'))",
+            ),
+            {"Get_queue": ["Succeeded"]},
+        ),
+        "Indices": after(parse_indices("Indices"), {"Queue": ["Succeeded"]}),
+        "For_each_index": after(
+            foreach("For_each_index", "@outputs('Indices')", per_index, concurrency=1),
+            {"Indices": ["Succeeded"]},
+        ),
+    }
+    try_actions.update(remainder_actions("outputs('Queue')", "For_each_index"))
+    try_actions.update(
+        {
+            "Save_queue": after(
+                spo_update(
+                    "Save_queue",
+                    "AgentState",
+                    "@{first(body('Get_queue')?['value'])?['ID']}",
+                    {
+                        "Title": "raid-updater-queue",
+                        "Value": "@{string(body('Build_remaining'))}",
+                    },
+                ),
+                {"Build_remaining": ["Succeeded"]},
+            ),
+            "Confirm": after(
+                teams_dm(
+                    "Confirm",
+                    JOHN,
+                    "@{concat('Committed ', string(length(variables('Committed'))), ':\n', join(variables('Committed'), '\n'), '\n\n', string(length(body('Build_remaining'))), ' left in the queue.')}",
+                ),
+                {"Save_queue": ["Succeeded"]},
+            ),
+            "Log_ok": after(
+                log_ok(
+                    "BOT-01b",
+                    "@{concat('committed ', string(length(variables('Committed'))), ', remaining ', string(length(body('Build_remaining'))))}",
+                ),
+                {"Confirm": ["Succeeded"]},
+            ),
+        }
+    )
+
+    return {
+        "name": "BOT-01b Commit",
+        "conns": [
+            APIS["sharepointonline"],
+            APIS["teams"],
+            APIS["excelonlinebusiness"],
+        ],
+        "params": ["taas_WorkbookPath", "taas_SiteUrl", "taas_JohnUpn"],
+        "trigger": manual_trigger(["Items to commit (e.g. 1,3)"]),
+        "actions": wrap_try_catch("BOT-01b", "BOT-01b Commit", try_actions),
+    }
+
+
+def bot05b():
+    per_index = {
+        "Idx": compose("Idx", "@{sub(int(trim(items('For_each_index'))), 1)}"),
+        "If_in_range": after(
+            condition(
+                "If_in_range",
+                {
+                    "and": [
+                        {"greaterOrEquals": ["@int(outputs('Idx'))", 0]},
+                        {
+                            "less": [
+                                "@int(outputs('Idx'))",
+                                "@length(outputs('Queue'))",
+                            ]
+                        },
+                    ]
+                },
+                actions={
+                    "Row": compose("Row", "@outputs('Queue')[int(outputs('Idx'))]"),
+                    "Switch_action": after(
+                        {
+                            "type": "Switch",
+                            "expression": "@outputs('Row')?['action']",
+                            "cases": {
+                                "Link": {
+                                    "case": "link",
+                                    "actions": {
+                                        "Link_row": excel_update(
+                                            "Link_row",
+                                            "tblWorkplan",
+                                            "RowID",
+                                            "@{outputs('Row')?['rowId']}",
+                                            {
+                                                "AttioID": "@{outputs('Row')?['attioId']}"
+                                            },
+                                        )
+                                    },
+                                },
+                                "CreateAttio": {
+                                    "case": "create_attio",
+                                    "actions": {
+                                        "Create_attio_task": {
+                                            "type": "Http",
+                                            "inputs": {
+                                                "method": "POST",
+                                                "uri": "https://api.attio.com/v2/tasks",
+                                                "headers": {
+                                                    "Authorization": "Bearer @{parameters('taas_AttioKey')}",
+                                                    "content-type": "application/json",
+                                                },
+                                                "body": {
+                                                    "data": {
+                                                        "content": "@{outputs('Row')?['title']}",
+                                                        "format": "plaintext",
+                                                        "deadline_at": "@{outputs('Row')?['deadline_at']}",
+                                                        "is_completed": False,
+                                                    }
+                                                },
+                                            },
+                                            "metadata": meta("Create_attio_task"),
+                                        },
+                                        # Same iteration, or tomorrow night
+                                        # creates a second task.
+                                        "Write_back_id": after(
+                                            excel_update(
+                                                "Write_back_id",
+                                                "tblWorkplan",
+                                                "RowID",
+                                                "@{outputs('Row')?['rowId']}",
+                                                {
+                                                    "AttioID": "@{body('Create_attio_task')?['data']?['id']?['task_id']}"
+                                                },
+                                            ),
+                                            {"Create_attio_task": ["Succeeded"]},
+                                        ),
+                                    },
+                                },
+                                "CreateRaid": {
+                                    "case": "create_raid",
+                                    "actions": {
+                                        "Add_raid_row": excel_add(
+                                            "Add_raid_row",
+                                            "tblWorkplan",
+                                            {
+                                                "RowID": "@{guid()}",
+                                                "Client": "@{outputs('Row')?['client']}",
+                                                "Item": "@{outputs('Row')?['item_text']}",
+                                                "Owner": "@{outputs('Row')?['owner']}",
+                                                "Due": "@{outputs('Row')?['due']}",
+                                                "Status": "Open",
+                                                "AttioID": "@{outputs('Row')?['attioId']}",
+                                                "AddedBy": "sync-commit",
+                                                "AddedAt": "@{utcNow()}",
+                                            },
+                                        )
+                                    },
+                                },
+                            },
+                            # action "none" is a pure notification — approving
+                            # it just clears it from the queue.
+                            "default": {"actions": {}},
+                            "metadata": meta("Switch_action"),
+                        },
+                        {"Row": ["Succeeded"]},
+                    ),
+                    "Mark_committed": after(
+                        append_var(
+                            "Mark_committed", "CommittedIdx", "@int(outputs('Idx'))"
+                        ),
+                        {"Switch_action": ["Succeeded"]},
+                    ),
+                    "Record_name": after(
+                        append_var(
+                            "Record_name", "Committed", "@{outputs('Row')?['item']}"
+                        ),
+                        {"Mark_committed": ["Succeeded"]},
+                    ),
+                },
+            ),
+            {"Idx": ["Succeeded"]},
+        ),
+    }
+
+    try_actions = {
+        "Init_CommittedIdx": init_var(
+            "Init_CommittedIdx", "CommittedIdx", "array", []
+        ),
+        "Init_Committed": after(
+            init_var("Init_Committed", "Committed", "array", []),
+            {"Init_CommittedIdx": ["Succeeded"]},
+        ),
+        "Get_queue": after(
+            spo_get_items(
+                "Get_queue", "AgentState", "Title eq 'attio-sync-ask-queue'", 1
+            ),
+            {"Init_Committed": ["Succeeded"]},
+        ),
+        "Queue": after(
+            compose(
+                "Queue",
+                "@json(coalesce(first(body('Get_queue')?['value'])?['Value'], '[]'))",
+            ),
+            {"Get_queue": ["Succeeded"]},
+        ),
+        "Indices": after(parse_indices("Indices"), {"Queue": ["Succeeded"]}),
+        "For_each_index": after(
+            foreach("For_each_index", "@outputs('Indices')", per_index, concurrency=1),
+            {"Indices": ["Succeeded"]},
+        ),
+    }
+    try_actions.update(remainder_actions("outputs('Queue')", "For_each_index"))
+    try_actions.update(
+        {
+            "Save_queue": after(
+                spo_update(
+                    "Save_queue",
+                    "AgentState",
+                    "@{first(body('Get_queue')?['value'])?['ID']}",
+                    {
+                        "Title": "attio-sync-ask-queue",
+                        "Value": "@{string(body('Build_remaining'))}",
+                    },
+                ),
+                {"Build_remaining": ["Succeeded"]},
+            ),
+            "Confirm": after(
+                teams_dm(
+                    "Confirm",
+                    JOHN,
+                    "@{concat('Sync committed ', string(length(variables('Committed'))), ':\n', join(variables('Committed'), '\n'), '\n\n', string(length(body('Build_remaining'))), ' left in the queue.')}",
+                ),
+                {"Save_queue": ["Succeeded"]},
+            ),
+            "Log_ok": after(
+                log_ok(
+                    "BOT-05b",
+                    "@{concat('committed ', string(length(variables('Committed'))), ', remaining ', string(length(body('Build_remaining'))))}",
+                ),
+                {"Confirm": ["Succeeded"]},
+            ),
+        }
+    )
+
+    return {
+        "name": "BOT-05b Sync Commit",
+        "conns": [
+            APIS["sharepointonline"],
+            APIS["teams"],
+            APIS["excelonlinebusiness"],
+        ],
+        "params": [
+            "taas_AttioKey",
+            "taas_WorkbookPath",
+            "taas_SiteUrl",
+            "taas_JohnUpn",
+        ],
+        "trigger": manual_trigger(["Items to commit (e.g. 1,3)"]),
+        "actions": wrap_try_catch("BOT-05b", "BOT-05b Sync Commit", try_actions),
+    }
+
+
+def bot02m():
+    """The brief, on demand — same actions, button trigger.
+
+    Both flows read the same rubric file, so they cannot drift.
+    """
+    f = bot02()
+    f["name"] = "BOT-02m Brief on demand"
+    f["trigger"] = manual_trigger()
+    return f
+
+
+# ==========================================================================
 # Packaging
 # ==========================================================================
 
-FLOWS = [bot01, bot02, bot03, bot04, bot05, bot06, bot06b]
+FLOWS = [bot01, bot01b, bot02, bot02m, bot03, bot04, bot05, bot05b, bot06, bot06b]
 
 
 def safe(name):

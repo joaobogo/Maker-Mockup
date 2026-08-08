@@ -53,20 +53,20 @@
             "schema": {
               "type": "object",
               "properties": {
-                "Domain": {
+                "text": {
                   "title": "Domain",
                   "type": "string",
                   "x-ms-dynamically-added": true
                 },
-                "Type": {
+                "text_1": {
                   "title": "Type",
                   "type": "string",
                   "x-ms-dynamically-added": true
                 }
               },
               "required": [
-                "Domain",
-                "Type"
+                "text",
+                "text_1"
               ]
             }
           },

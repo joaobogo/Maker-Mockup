@@ -255,8 +255,14 @@ and terminate. Do not attempt the write path on a truncated response.
       "items": {
         "type": "object",
         "properties": {
-          "reason": {"type": "string"},
-          "item":   {"type": "string"}
+          "reason":   {"type": "string"},
+          "table":    {"type": "string"},
+          "client":   {"type": "string"},
+          "item":     {"type": "string"},
+          "owner":    {"type": "string"},
+          "due":      {"type": "string"},
+          "priority": {"type": "string"},
+          "source":   {"type": "string"}
         }
       }
     }
@@ -267,6 +273,10 @@ and terminate. Do not attempt the write path on a truncated response.
 Keep `required` to `table` and `item` only. Requiring `owner` or `due` makes
 Parse JSON fail on exactly the rows the rubric is designed to emit with
 blanks.
+
+**A queue entry is a full row plus a reason**, not just a description. BOT-01b
+writes it verbatim when John replies `commit 2` — there is no second model
+pass to fill in a field the rubric left empty.
 
 ---
 
@@ -387,29 +397,54 @@ Status `ok`, Summary `added N, queued M`.
 
 ## BOT-01b · Commit
 
-Separate flow, deliberately tiny.
+Separate flow, deliberately tiny. **In the solution package.**
 
-**Trigger** — Microsoft Teams · *When a new channel message is added* /
-*When someone responds to an adaptive card*. If neither fits your chat
-setup, use a Recurrence every 15 min that reads the last few messages of the
-Flow bot thread via Graph and looks for the pattern.
+**Trigger — Manually trigger a flow**, one text input: `Items to commit
+(e.g. 1,3)`. It appears as a button in the Power Automate mobile app, right
+next to BOT-06b Accept.
 
-1. **Condition** — sender is John, and the text matches `commit`. Test with
+> **This deviates from the build book**, which describes replying `commit
+> 1,3` in the Flow bot thread. That reads better, but Teams' *When a new chat
+> message is added* trigger does not reliably fire on replies in the Flow bot
+> conversation — and a commit flow that silently never runs loses the queued
+> items with no error anywhere, which is the worst available failure mode.
+> The button works from the same phone in the same moment with no chat-id
+> plumbing.
+>
+> If you confirm the chat trigger fires in your tenant, swap it in: add a
+> Condition on `@startsWith(toLower(trim(triggerBody()?['body']?['content'])),
+> 'commit')` and point `Indices` at the message text instead of
+> `triggerBody()?['text']`. Nothing below the trigger changes.
+
+1. **Init** `CommittedIdx` (array) and `Committed` (array).
+2. **SharePoint Get items** → `raid-updater-queue`.
+3. **Compose** `Queue`:
+   `@json(coalesce(first(body('Get_queue')?['value'])?['Value'], '[]'))`
+4. **Compose** `Indices` — tolerates `commit 1,3`, `1, 3` and `2`:
    ```
-   @startsWith(toLower(trim(triggerBody()?['body']?['content'])), 'commit')
+   @split(replace(replace(toLower(trim(coalesce(triggerBody()?['text'], ''))), 'commit', ''), ' ', ''), ',')
    ```
-2. **Compose** the indices: `split(trim(replace(toLower(...), 'commit', '')), ',')`
-3. **SharePoint Get item** `raid-updater-queue` → **Parse JSON**.
-4. **Apply to each** index (concurrency 1) → pick
-   `body('Parse_queue')[sub(int(trim(item())), 1)]` → Excel **Add a row into
-   a table**, `AddedBy = raid-updater-commit`.
-5. Rewrite `raid-updater-queue` with the un-committed remainder, so a second
-   `commit` reply cannot double-write the same item.
-6. AgentLog row.
-
-Guard the index maths: `commit 9` against a 3-item queue must not fail the
-flow. Wrap the lookup in a Condition on
-`less(sub(int(trim(item())), 1), length(body('Parse_queue')))`.
+5. **Apply to each** index (concurrency 1):
+   - **Compose** `Idx` = `@{sub(int(trim(items('For_each_index'))), 1)}`
+   - **Condition** — `Idx >= 0` and `Idx < length(Queue)`. `commit 9` against
+     a 3-item queue must not fail the flow.
+   - **Compose** `Row` = `@outputs('Queue')[int(outputs('Idx'))]`
+   - **Switch** on `Row.table` → Excel **Add a row into a table**,
+     `AddedBy = raid-updater-commit`. An entry with a blank `table` hits the
+     default branch and stays in the queue rather than landing in the wrong
+     one.
+   - Append `Idx` to `CommittedIdx`, `Row.item` to `Committed`.
+6. **Rebuild the remainder.** Filter array cannot see an index, so filter
+   over `range()` and map back:
+   ```
+   Filter_remaining_idx:  from @range(0, length(outputs('Queue')))
+                          where @not(contains(variables('CommittedIdx'), item()))
+   Build_remaining:       from @body('Filter_remaining_idx')
+                          select @outputs('Queue')[item()]
+   ```
+7. **SharePoint Update item** → `raid-updater-queue` = the remainder. This is
+   what stops a second `commit 1` double-writing the same item.
+8. Teams confirmation + AgentLog row.
 
 ---
 

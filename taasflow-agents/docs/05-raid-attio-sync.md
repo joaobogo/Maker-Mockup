@@ -139,10 +139,21 @@ Per [F3](00-foundation.md#f3--the-reusable-claude-action), rubric
       "client": {"type":"string"}, "item": {"type":"string"},
       "owner": {"type":"string"}, "due": {"type":"string"}}}},
     "ask": {"type": "array", "items": {"type": "object", "properties": {
-      "reason": {"type":"string"}, "item": {"type":"string"}}}}
+      "reason": {"type":"string"}, "item": {"type":"string"},
+      "action": {"type":"string"}, "rowId": {"type":"string"},
+      "attioId": {"type":"string"}, "table": {"type":"string"},
+      "client": {"type":"string"}, "item_text": {"type":"string"},
+      "owner": {"type":"string"}, "due": {"type":"string"},
+      "title": {"type":"string"}, "assignee": {"type":"string"},
+      "deadline_at": {"type":"string"}}}}
   }
 }
 ```
+
+**Every ask carries the action that runs if John approves it** — `link`,
+`create_attio`, `create_raid`, or `none` for a pure notification. `commit 2`
+executes it as written; there is no second pass. An ask that cannot pick a
+resolution uses `action: "none"` and explains why in `reason`.
 
 ---
 
@@ -165,9 +176,19 @@ Bot 1), with `AddedBy = sync`, `AttioID` = `item()?['attioId']`, and a fresh
 `RowID` guid.
 
 **`ask`** → write the array to AgentState `attio-sync-ask-queue` and post a
-numbered Teams digest to John, same `commit 1,3` pattern as
-[BOT-01b](01-raid-updater.md#bot-01b--commit). Build `BOT-05b Commit` as a
-copy of BOT-01b pointed at the other state key.
+numbered Teams digest to John.
+
+**BOT-05b Sync Commit** is in the solution package: the same structure as
+[BOT-01b](01-raid-updater.md#bot-01b--commit) — button trigger, index
+parsing, range-guard, queue remainder rewrite — but it switches on the ask's
+`action` field rather than a table name:
+
+| `action` | What runs |
+|---|---|
+| `link` | Excel Update row, key `RowID` = `rowId`, set `AttioID` |
+| `create_attio` | Attio `POST /v2/tasks`, then write the new id back to the source row **in the same iteration** |
+| `create_raid` | Excel Add row, `AddedBy = sync-commit`, `AttioID` populated |
+| `none` | nothing — approving just clears it from the queue |
 
 ---
 
