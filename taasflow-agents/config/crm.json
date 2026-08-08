@@ -1,0 +1,48 @@
+{
+  "_comment": "Where the RAID CRM tab lives and who owns the drafts. See README 'Wiring the RAID' before changing source.mode.",
+
+  "source": {
+    "mode": "csv",
+    "csv_path": "data/crm.csv",
+
+    "_xlsx_comment": "Set mode to 'xlsx' once a local/synced copy of the RAID exists. Requires openpyxl (pip install openpyxl).",
+    "xlsx_path": "data/RAID.xlsx",
+    "xlsx_sheet": "CRM",
+    "xlsx_table": "tblCRM",
+
+    "_graph_comment": "Set mode to 'graph' only when a Graph token with Files.ReadWrite is available (see scripts/graph.sh). The live RAID below currently carries an encrypting sensitivity label, which blocks API reads - see README 'Known blockers'.",
+    "graph_drive_id": "b!ejqZB0SwNUOiCHq7iBP5WWWrMoZAGINHsI1Ta7g1ucvNjKWRoM-8QLrGWds0ZPG_",
+    "graph_item_id": "01FM45OZ5CUHMS3LFKUJCZV6DWNNKJQ4FB",
+    "graph_web_url": "https://netorgft20277289-my.sharepoint.com/personal/john_kasprzak_taasflow_com/Documents/John.xlsx"
+  },
+
+  "columns": {
+    "contact": "Contact",
+    "company": "Company",
+    "email": "Email",
+    "stage": "Stage",
+    "next_touch": "NextTouch",
+    "last_touch": "LastTouch",
+    "owner": "Owner",
+    "notes": "Notes"
+  },
+
+  "drafts": {
+    "_comment": "The MCP Outlook connector cannot create mail folders, so drafts are grouped by CATEGORY instead of a Drafts/CRM-Followups subfolder. Same outcome, no Azure app registration. Category already created in the mailbox.",
+    "grouping": "category",
+    "category": "CRM-Followups",
+    "folder_fallback": "CRM-Followups"
+  },
+
+  "owner": {
+    "default": "Fabiana",
+    "mailbox": "john.kasprzak@taasflow.com",
+    "shared_mailboxes_to_check": ["info@taasflow.com"]
+  },
+
+  "attio": {
+    "enabled": true,
+    "object": "people",
+    "note_title_prefix": "Follow-up drafted"
+  }
+}

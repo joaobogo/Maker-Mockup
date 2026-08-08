@@ -1,0 +1,14 @@
+# Runtime state and logs — never committed
+state/
+
+# The live CRM working copy holds real contact data; only the sample is tracked.
+data/crm.csv
+data/RAID.xlsx
+data/*.xlsx
+
+# Local secrets
+.env
+
+# Python bytecode
+__pycache__/
+*.pyc

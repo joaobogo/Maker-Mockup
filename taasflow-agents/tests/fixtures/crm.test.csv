@@ -1,0 +1,8 @@
+Contact,Company,Email,Stage,NextTouch,LastTouch,Owner,Notes
+Due Contact,Testco One,due@example.com,proposal,2026-08-10,2026-08-04,Fabiana,Asked for the revised SOW.
+Replied Contact,Testco Two,replied@example.com,lead,2026-08-10,2026-08-04,Fabiana,Replied over the weekend — agent must catch this from the thread.
+Touched Yesterday,Testco Three,touched@example.com,proposal,2026-08-10,2026-08-07,Fabiana,Touched one business day ago.
+Closed Contact,Testco Four,closed@example.com,closed,2026-08-01,2026-07-20,Fabiana,Terminal stage — never appears.
+Future Contact,Testco Five,future@example.com,lead,2026-08-20,2026-08-05,Fabiana,Not due yet.
+Held Contact,Testco Six,held@example.com,proposal,2026-08-10,2026-08-01,Fabiana,hold:2026-09-01 waiting on their board meeting.
+No Email,Testco Seven,,lead,2026-08-10,2026-08-01,Fabiana,Missing address on the RAID row.

@@ -1,0 +1,30 @@
+{
+  "_comment": "Cadence per pipeline stage. Tune HERE, never in the prompt. Values are business days added to today when a draft is created.",
+  "cadence_business_days": {
+    "lead": 3,
+    "proposal": 2,
+    "waiting-on-client": 5,
+    "negotiation": 3,
+    "discovery": 3
+  },
+  "default_cadence_business_days": 3,
+  "terminal_stages": ["closed", "lost", "won", "closed-won", "closed-lost", "purge"],
+  "min_business_days_between_touches": 3,
+  "thread_lookback_messages": 10,
+  "banned_phrases": [
+    "just circling back",
+    "circling back",
+    "touching base",
+    "touch base",
+    "hope you're well",
+    "hope you are well",
+    "hope this finds you well",
+    "per my last email",
+    "as per my last email",
+    "following up on my previous",
+    "bumping this",
+    "gentle nudge",
+    "just checking in"
+  ],
+  "max_sentences": 3
+}
