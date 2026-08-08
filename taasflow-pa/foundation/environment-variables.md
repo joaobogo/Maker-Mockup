@@ -20,6 +20,7 @@ you don't. No key is ever pasted into a flow action's body in this kit — the d
 | `taasflow_Channel_Growth` | channel id | 24 |
 | `taasflow_Channel_Ask` | channel id | 25 |
 | `taasflow_EscalationUser` | `john@…` | 23 |
+| `taasflow_AdsOwner` | `ads-owner@…` | 21 |
 | `taasflow_QuietHours` | `21:00-07:00` | all scheduled |
 | `taasflow_Timezone` | `America/New_York` | all scheduled |
 | `taasflow_ClaudeModel_Fast` | `claude-haiku-4-5-20251001` | 21, 23, 24a |
@@ -36,7 +37,9 @@ you don't. No key is ever pasted into a flow action's body in this kit — the d
 | Name | Where to get it | Cost | Used by |
 |---|---|---|---|
 | `taasflow_ClaudeApiKey` | console.anthropic.com | usage | 18–25 |
-| `taasflow_DataForSeoLogin` / `_Password` | dataforseo.com | ~$0.002/lookup | 19, 20 |
+| `taasflow_DataForSeoLogin` | dataforseo.com | ~$0.002/lookup | 19, 20 |
+| `taasflow_DataForSeoPassword` | dataforseo.com | — | 19, 20 |
+| `taasflow_Bot21Secret` | invent one, put the same value in the Ads Script | free | 21 |
 | `taasflow_ApolloApiKey` | Apollo → Settings → Integrations → API | included in plan | 24 |
 | `taasflow_AttioApiKey` | Attio → Workspace settings → API | included | 23, 24 |
 | `taasflow_NotionApiKey` | notion.so/my-integrations | free | 25 |
@@ -78,7 +81,7 @@ see the files is worse than no sweep.
 | API | Limit | How this kit stays under it |
 |---|---|---|
 | Anthropic | tier-dependent RPM | One call per client per run, never per item; Bot 19 batches all new reviews into one call |
-| DataForSEO | 2,000 calls/min, 30 concurrent | Bot 20's Apply-to-each is capped at `concurrency: 5` |
+| DataForSEO | 2,000 calls/min, 30 concurrent | Bot 20 runs its keyword loop sequentially (see below); Bot 19 caps client concurrency at 3 |
 | Apollo | 200/min | Bot 24a hourly, one paged read |
 | Graph search | 25 QPS | Bot 25 is user-triggered |
 | PA (Premium) | 40,000 API calls/day | Whole fleet's steady state is ~2,000/day |

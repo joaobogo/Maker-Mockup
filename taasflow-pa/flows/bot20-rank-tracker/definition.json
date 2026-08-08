@@ -1,0 +1,400 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 20,
+    "name": "Rank Tracker",
+    "class": "PA_PLUS_KEY",
+    "trigger": "Recurrence, Mondays 06:00 local",
+    "externalKeys": ["taasflow_DataForSeoLogin", "taasflow_DataForSeoPassword", "taasflow_ClaudeApiKey"],
+    "note": "Live endpoints (not task_post) — a weekly run of ~150 keywords costs roughly US$0.30 and finishes inside the flow."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "Mondays_at_06": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Week",
+        "interval": 1,
+        "timeZone": "Eastern Standard Time",
+        "schedule": { "weekDays": ["Monday"], "hours": ["6"], "minutes": [0] }
+      }
+    }
+  },
+  "actions": {
+    "Init_run_id": {
+      "type": "InitializeVariable",
+      "runAfter": {},
+      "inputs": { "variables": [{ "name": "runId", "type": "string", "value": "@{workflow().run.name}" }] }
+    },
+    "Init_dfs_auth": {
+      "type": "InitializeVariable",
+      "runAfter": { "Init_run_id": ["Succeeded"] },
+      "inputs": {
+        "variables": [{
+          "name": "dfsAuth",
+          "type": "string",
+          "value": "Basic @{base64(concat(parameters('taasflow_DataForSeoLogin'), ':', parameters('taasflow_DataForSeoPassword')))}"
+        }]
+      }
+    },
+    "Init_drops": {
+      "type": "InitializeVariable",
+      "runAfter": { "Init_dfs_auth": ["Succeeded"] },
+      "inputs": { "variables": [{ "name": "drops", "type": "array", "value": [] }] }
+    },
+    "Get_active_keywords": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Init_drops": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "Keywords",
+          "$filter": "Active eq 1",
+          "$top": 1000
+        }
+      }
+    },
+    "Get_clients": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Get_active_keywords": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "Clients",
+          "$filter": "Active eq 1 and Bot20_Enabled eq 1",
+          "$top": 200
+        }
+      },
+      "description": "Fetched once and matched in-memory rather than a lookup per keyword — 150 keywords would otherwise be 150 extra SharePoint calls."
+    },
+
+    "Read_last_weeks_snapshot": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Get_clients": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_excelonlinebusiness",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+        },
+        "parameters": {
+          "source": "sites/TaaSFlow",
+          "drive": "Documents",
+          "file": "@parameters('taasflow_MetricsWorkbookPath')",
+          "table": "tblRanks",
+          "$filter": "date ge '@{formatDateTime(addDays(utcNow(),-10),'yyyy-MM-dd')}'",
+          "$top": 2000
+        }
+      },
+      "description": "The previous position comes from last week's own rows, read once. This replaces an AgentState 'ranks-{slug}' cursor: the workbook is already the record, and one source of truth cannot disagree with itself."
+    },
+
+    "For_each_keyword": {
+      "type": "Foreach",
+      "runAfter": { "Read_last_weeks_snapshot": ["Succeeded"] },
+      "foreach": "@body('Get_active_keywords')?['value']",
+      "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+      "description": "Sequential on purpose. Append-to-array-variable inside a concurrent Apply to each drops writes in Power Automate, and a silently missing drop alert is worse than a slower Monday run. ~150 keywords finishes in under ten minutes.",
+      "actions": {
+        "Find_client": {
+          "type": "Query",
+          "runAfter": {},
+          "inputs": {
+            "from": "@body('Get_clients')?['value']",
+            "where": "@equals(item()?['ID'], items('For_each_keyword')?['KwClient']?['Id'])"
+          }
+        },
+        "Skip_if_client_disabled": {
+          "type": "If",
+          "runAfter": { "Find_client": ["Succeeded"] },
+          "expression": { "and": [{ "greater": ["@length(body('Find_client'))", 0] }] },
+          "actions": {
+            "Query_SERP": {
+              "type": "Http",
+              "runAfter": {},
+              "inputs": {
+                "method": "POST",
+                "uri": "@{if(equals(items('For_each_keyword')?['KwType']?['Value'],'maps'), 'https://api.dataforseo.com/v3/serp/google/maps/live/advanced', 'https://api.dataforseo.com/v3/serp/google/organic/live/advanced')}",
+                "headers": { "authorization": "@variables('dfsAuth')", "content-type": "application/json" },
+                "body": [
+                  {
+                    "keyword": "@{items('For_each_keyword')?['Title']}",
+                    "location_name": "@{items('For_each_keyword')?['City']},@{items('For_each_keyword')?['StateCode']},United States",
+                    "language_code": "en",
+                    "device": "mobile",
+                    "depth": 20
+                  }
+                ],
+                "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+              },
+              "description": "device=mobile because local search is mobile. Tracking desktop positions for a roofer flatters the report and misleads the client."
+            },
+            "Compose_results": {
+              "type": "Compose",
+              "runAfter": { "Query_SERP": ["Succeeded"] },
+              "inputs": "@coalesce(body('Query_SERP')?['tasks'][0]?['result'][0]?['items'], json('[]'))"
+            },
+            "Find_our_listing": {
+              "type": "Query",
+              "runAfter": { "Compose_results": ["Succeeded"] },
+              "inputs": {
+                "from": "@outputs('Compose_results')",
+                "where": "@or(and(not(empty(coalesce(item()?['domain'],''))), contains(toLower(coalesce(item()?['domain'],'')), toLower(coalesce(body('Find_client')[0]?['ProductionDomain'],'~none~')))), and(not(empty(coalesce(item()?['title'],''))), equals(toLower(coalesce(item()?['title'],'')), toLower(coalesce(body('Find_client')[0]?['GBP_Name'],'~none~')))))"
+              },
+              "description": "Organic matches on domain, maps matches on the exact profile name. The '~none~' fallbacks stop a blank field from matching everything."
+            },
+            "Compose_position": {
+              "type": "Compose",
+              "runAfter": { "Find_our_listing": ["Succeeded"] },
+              "inputs": "@if(empty(body('Find_our_listing')), 0, coalesce(body('Find_our_listing')[0]?['rank_absolute'], 0))",
+              "description": "0 means not found in the top 20. Never write null — a null in Excel makes every downstream average silently wrong."
+            },
+            "Find_last_weeks_row": {
+              "type": "Query",
+              "runAfter": { "Compose_position": ["Succeeded"] },
+              "inputs": {
+                "from": "@body('Read_last_weeks_snapshot')?['value']",
+                "where": "@and(equals(item()?['client'], body('Find_client')[0]?['Slug']), and(equals(item()?['keyword'], items('For_each_keyword')?['Title']), and(equals(item()?['city'], items('For_each_keyword')?['City']), equals(item()?['type'], items('For_each_keyword')?['KwType']?['Value']))))"
+              }
+            },
+            "Compose_previous": {
+              "type": "Compose",
+              "runAfter": { "Find_last_weeks_row": ["Succeeded"] },
+              "inputs": "@if(empty(body('Find_last_weeks_row')), 0, int(coalesce(last(body('Find_last_weeks_row'))?['position'], 0)))",
+              "description": "last() rather than first(): if a run was retried and wrote twice, the most recent row is the truth."
+            },
+            "Write_rank_row": {
+              "type": "OpenApiConnection",
+              "runAfter": { "Compose_previous": ["Succeeded"] },
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_excelonlinebusiness",
+                  "operationId": "AddRowV2",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                },
+                "parameters": {
+                  "source": "sites/TaaSFlow",
+                  "drive": "Documents",
+                  "file": "@parameters('taasflow_MetricsWorkbookPath')",
+                  "table": "tblRanks",
+                  "item": {
+                    "date": "@{formatDateTime(utcNow(),'yyyy-MM-dd')}",
+                    "client": "@{body('Find_client')[0]?['Slug']}",
+                    "keyword": "@{items('For_each_keyword')?['Title']}",
+                    "city": "@{items('For_each_keyword')?['City']}",
+                    "type": "@{items('For_each_keyword')?['KwType']?['Value']}",
+                    "position": "@{outputs('Compose_position')}",
+                    "previous": "@{outputs('Compose_previous')}",
+                    "delta": "@{if(or(equals(outputs('Compose_position'),0), equals(outputs('Compose_previous'),0)), 0, sub(outputs('Compose_previous'), outputs('Compose_position')))}",
+                    "priority": "@{coalesce(items('For_each_keyword')?['Priority'], 3)}"
+                  }
+                }
+              },
+              "description": "delta is previous - current, so a positive delta means improvement. Deltas involving a 0 (not found) are recorded as 0, because 'fell from 3 to nowhere' is a drop event, not a -17."
+            },
+            "Is_this_a_drop": {
+              "type": "If",
+              "runAfter": { "Write_rank_row": ["Succeeded"] },
+              "expression": {
+                "or": [
+                  {
+                    "and": [
+                      { "not": { "equals": ["@outputs('Compose_previous')", 0] } },
+                      { "not": { "equals": ["@outputs('Compose_position')", 0] } },
+                      { "greaterOrEquals": ["@sub(outputs('Compose_position'), outputs('Compose_previous'))", 5] }
+                    ]
+                  },
+                  {
+                    "and": [
+                      { "equals": ["@items('For_each_keyword')?['KwType']?['Value']", "maps"] },
+                      { "lessOrEquals": ["@outputs('Compose_previous')", 3] },
+                      { "not": { "equals": ["@outputs('Compose_previous')", 0] } },
+                      { "greater": ["@outputs('Compose_position')", 3] }
+                    ]
+                  }
+                ]
+              },
+              "description": "Two deterministic triggers: a fall of 5+ positions, or falling out of the 3-pack. No model involved — arithmetic should not cost tokens.",
+              "actions": {
+                "Remember_the_drop": {
+                  "type": "AppendToArrayVariable",
+                  "runAfter": {},
+                  "inputs": {
+                    "name": "drops",
+                    "value": {
+                      "client": "@{body('Find_client')[0]?['Slug']}",
+                      "owner": "@{body('Find_client')[0]?['AccountOwner']?['Email']}",
+                      "keyword": "@{items('For_each_keyword')?['Title']}",
+                      "city": "@{items('For_each_keyword')?['City']}",
+                      "type": "@{items('For_each_keyword')?['KwType']?['Value']}",
+                      "from": "@{outputs('Compose_previous')}",
+                      "to": "@{outputs('Compose_position')}",
+                      "priority": "@{coalesce(items('For_each_keyword')?['Priority'], 3)}"
+                    }
+                  }
+                }
+              },
+              "else": { "actions": {} }
+            }
+          },
+          "else": { "actions": {} }
+        }
+      }
+    },
+
+    "Any_drops_to_report": {
+      "type": "If",
+      "runAfter": { "For_each_keyword": ["Succeeded"] },
+      "expression": { "and": [{ "greater": ["@length(variables('drops'))", 0] }] },
+      "actions": {
+        "Group_drops_by_owner": {
+          "type": "Select",
+          "runAfter": {},
+          "inputs": { "from": "@variables('drops')", "select": "@item()?['owner']" }
+        },
+        "For_each_owner": {
+          "type": "Foreach",
+          "runAfter": { "Group_drops_by_owner": ["Succeeded"] },
+          "foreach": "@union(body('Group_drops_by_owner'), body('Group_drops_by_owner'))",
+          "description": "union() against itself is the idiomatic PA distinct(). One DM per owner, not one per keyword.",
+          "actions": {
+            "Filter_this_owners_drops": {
+              "type": "Query",
+              "runAfter": {},
+              "inputs": {
+                "from": "@variables('drops')",
+                "where": "@equals(item()?['owner'], items('For_each_owner'))"
+              }
+            },
+            "DM_the_owner": {
+              "type": "OpenApiConnection",
+              "runAfter": { "Filter_this_owners_drops": ["Succeeded"] },
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Chat with Flow bot",
+                  "body/recipient": "@items('For_each_owner')",
+                  "body/messageBody": "<p><b>Rank drops this morning (@{length(body('Filter_this_owners_drops'))})</b></p><p>@{join(select(body('Filter_this_owners_drops'), concat('• ', item()?['client'], ' — \"', item()?['keyword'], '\" in ', item()?['city'], ' (', item()?['type'], '): ', item()?['from'], ' → ', if(equals(item()?['to'],'0'), 'out of top 20', item()?['to']))), '<br>')}</p><p>Nothing else moved enough to mention.</p>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": { "actions": {} },
+      "description": "Otherwise: silent. A weekly 'no change' message trains people to ignore this bot."
+    },
+
+    "Is_first_Monday_of_month": {
+      "type": "If",
+      "runAfter": { "Any_drops_to_report": ["Succeeded"] },
+      "expression": { "and": [{ "lessOrEquals": ["@int(formatDateTime(utcNow(),'dd'))", 7] }] },
+      "actions": {
+        "Read_months_rows": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_excelonlinebusiness",
+              "operationId": "GetItems",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+            },
+            "parameters": {
+              "source": "sites/TaaSFlow",
+              "drive": "Documents",
+              "file": "@parameters('taasflow_MetricsWorkbookPath')",
+              "table": "tblRanks",
+              "$filter": "date ge '@{formatDateTime(addDays(utcNow(),-35),'yyyy-MM-dd')}'",
+              "$top": 5000
+            }
+          }
+        },
+        "Summarise_the_month": {
+          "type": "Http",
+          "runAfter": { "Read_months_rows": ["Succeeded"] },
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.anthropic.com/v1/messages",
+            "headers": {
+              "content-type": "application/json",
+              "anthropic-version": "2023-06-01",
+              "x-api-key": "@parameters('taasflow_ClaudeApiKey')"
+            },
+            "body": {
+              "model": "@parameters('taasflow_ClaudeModel_Judgment')",
+              "max_tokens": 800,
+              "temperature": 0.2,
+              "system": "@parameters('rubric_rank_movement')",
+              "messages": [
+                { "role": "user", "content": "@{string(body('Read_months_rows')?['value'])}" },
+                { "role": "assistant", "content": "{" }
+              ]
+            },
+            "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+          }
+        },
+        "File_the_summary": {
+          "type": "OpenApiConnection",
+          "runAfter": { "Summarise_the_month": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "CreateFile",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "@parameters('taasflow_SiteUrl')",
+              "folderPath": "/AgentFiles/Reports",
+              "name": "ranks-@{formatDateTime(utcNow(),'yyyy-MM')}.json",
+              "body": "@{concat('{', body('Summarise_the_month')?['content'][0]?['text'])}"
+            }
+          },
+          "description": "Bot 12 picks this up for the monthly client report rather than re-deriving it."
+        }
+      },
+      "else": { "actions": {} }
+    },
+
+    "Log_the_run": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Is_first_Monday_of_month": ["Succeeded", "Failed"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "PostItem",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentLog",
+          "item/Title": "bot20 weekly",
+          "item/Bot": "bot20",
+          "item/RunId": "@variables('runId')",
+          "item/Action": "rank_sweep",
+          "item/Status": "ok",
+          "item/Message": "keywords=@{length(body('Get_active_keywords')?['value'])} drops=@{length(variables('drops'))}"
+        }
+      }
+    }
+  },
+  "outputs": {}
+}

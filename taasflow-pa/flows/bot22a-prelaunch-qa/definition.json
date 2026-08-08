@@ -1,0 +1,166 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 22,
+    "name": "Site Pre-Launch QA (deterministic pass)",
+    "class": "HYBRID",
+    "trigger": "Manual — the PA mobile button, or an instant flow from Teams",
+    "note": "This is the 60% that needs no browser. The JS-rendered 40% is rubrics/site-qa-deep.md. The same checks run offline as scripts/bot22a-qa.mjs, which has the test suite."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "QA_this_url": {
+      "type": "Request",
+      "kind": "Button",
+      "inputs": {
+        "schema": {
+          "type": "object",
+          "required": ["url"],
+          "properties": {
+            "url": { "type": "string", "title": "Site URL", "description": "https://clientdomain.com" },
+            "client_slug": { "type": "string", "title": "Client slug" }
+          }
+        }
+      }
+    }
+  },
+  "actions": {
+    "Init_findings": {
+      "type": "InitializeVariable",
+      "runAfter": {},
+      "inputs": { "variables": [{ "name": "findings", "type": "array", "value": [] }] }
+    },
+    "Get_client": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Init_findings": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "Clients",
+          "$filter": "Slug eq '@{triggerBody()?['client_slug']}'",
+          "$top": 1
+        }
+      }
+    },
+    "Compose_production_host": {
+      "type": "Compose",
+      "runAfter": { "Get_client": ["Succeeded"] },
+      "inputs": "@toLower(replace(if(empty(body('Get_client')?['value']), split(replace(replace(triggerBody()?['url'], 'https://', ''), 'http://', ''), '/')[0], body('Get_client')?['value'][0]?['ProductionDomain']), 'www.', ''))",
+      "description": "Falls back to the host of the supplied URL when the client row has no ProductionDomain — a QA run should never refuse to start over a blank field."
+    },
+
+    "Fetch_the_three_files": {
+      "type": "Scope",
+      "runAfter": { "Compose_production_host": ["Succeeded"] },
+      "actions": {
+        "Get_sitemap": {
+          "type": "Http",
+          "runAfter": {},
+          "inputs": {
+            "method": "GET",
+            "uri": "@{triggerBody()?['url']}/sitemap.xml",
+            "headers": { "user-agent": "TaaSFlow-Bot22a/1.0" }
+          }
+        },
+        "Get_robots": {
+          "type": "Http",
+          "runAfter": {},
+          "inputs": {
+            "method": "GET",
+            "uri": "@{triggerBody()?['url']}/robots.txt",
+            "headers": { "user-agent": "TaaSFlow-Bot22a/1.0" }
+          }
+        },
+        "Get_homepage": {
+          "type": "Http",
+          "runAfter": {},
+          "inputs": {
+            "method": "GET",
+            "uri": "@{triggerBody()?['url']}",
+            "headers": { "user-agent": "TaaSFlow-Bot22a/1.0" }
+          }
+        }
+      },
+      "description": "A Scope with three parallel HTTP actions and no runAfter between them. The scope is allowed to fail — the checks below read whatever came back."
+    },
+
+    "Run_the_checks": {
+      "type": "JavaScriptCode",
+      "runAfter": { "Fetch_the_three_files": ["Succeeded", "Failed"] },
+      "inputs": {
+        "code": "const a = workflowContext.actions;\nconst productionHost = a.Compose_production_host.outputs;\nconst out = [];\nconst add = (id, verdict, detail) => out.push({ id, verdict, detail });\n\nconst got = (name) => {\n  const act = a[name];\n  if (!act || act.status !== 'Succeeded') return null;\n  return typeof act.outputs.body === 'string' ? act.outputs.body : JSON.stringify(act.outputs.body);\n};\n\nconst host = (u) => {\n  try { return String(u).replace(/^https?:\\/\\//i, '').split('/')[0].toLowerCase().replace(/^www\\./, ''); }\n  catch (e) { return ''; }\n};\nconst matches = (h) => h === productionHost || h.endsWith('.' + productionHost);\nconst PREVIEW = /\\.(lovable\\.app|lovableproject\\.com|vercel\\.app|netlify\\.app|webflow\\.io|github\\.io|pages\\.dev|onrender\\.com)$/i;\n\n// ---- sitemap: the Highlander check\nconst sitemap = got('Get_sitemap');\nif (!sitemap) add('sitemap', 'FAIL', 'sitemap.xml unreachable');\nelse if (!/<(urlset|sitemapindex)[\\s>]/i.test(sitemap)) add('sitemap', 'FAIL', 'sitemap.xml is not XML — a SPA catch-all route is serving index.html');\nelse {\n  const locs = [...sitemap.matchAll(/<loc>\\s*([\\s\\S]*?)\\s*<\\/loc>/gi)].map(m => m[1].trim());\n  const off = locs.map(host).filter(h => h && !matches(h));\n  if (!locs.length) add('sitemap', 'FAIL', 'sitemap.xml has zero <loc> entries');\n  else if (off.length) {\n    const worst = off[0];\n    add('sitemap', 'FAIL', `sitemap points at ${worst} (${off.length} of ${locs.length} URLs)` + (PREVIEW.test(worst) ? ' — builder preview host' : '') + `; expected ${productionHost}`);\n  } else add('sitemap', 'PASS', `${locs.length} URLs, all on ${productionHost}`);\n}\n\n// ---- robots\nconst robots = got('Get_robots');\nif (!robots) add('robots', 'WARN', 'robots.txt unreachable');\nelse if (/<html/i.test(robots)) add('robots', 'WARN', 'robots.txt served HTML — the route falls through to the app');\nelse {\n  const blanket = /(^|\\n)\\s*user-agent:\\s*\\*[\\s\\S]*?(^|\\n)\\s*disallow:\\s*\\/\\s*($|\\n)/i.test(robots);\n  if (blanket) add('robots', 'FAIL', 'robots.txt disallows everything — the site is blocked from indexing');\n  else {\n    const sm = [...robots.matchAll(/sitemap:\\s*(\\S+)/gi)].map(m => m[1]);\n    if (!sm.length) add('robots', 'WARN', 'no Sitemap: directive in robots.txt');\n    else if (sm.some(s => !matches(host(s)))) add('robots', 'FAIL', `robots.txt Sitemap: points at ${host(sm[0])}, expected ${productionHost}`);\n    else add('robots', 'PASS', 'crawlable, Sitemap: declared');\n  }\n}\n\n// ---- homepage\nconst html = got('Get_homepage');\nif (!html) { add('homepage', 'FAIL', 'homepage unreachable'); }\nelse {\n  add('homepage', 'PASS', 'homepage responded');\n  const body = (html.match(/<body[^>]*>([\\s\\S]*)<\\/body>/i) || [null, html])[1];\n  const text = body.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n  const shell = text.length < 400 && /<div[^>]+id=[\"'](root|app|__next)[\"']/i.test(body);\n\n  const title = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1];\n  if (!title) add('title', shell ? 'INCONCLUSIVE' : 'FAIL', shell ? 'no <title> in served HTML and the page is client-rendered — needs the deep pass' : 'homepage has no <title>');\n  else if (/lovable|^untitled|^vite|^react app$|^document$/i.test(title.trim())) add('title', 'FAIL', `title is a placeholder: \"${title.trim()}\"`);\n  else add('title', 'PASS', title.trim());\n\n  const canon = (html.match(/<link[^>]+rel=[\"']canonical[\"'][^>]*>/i) || [])[0];\n  const href = canon ? (canon.match(/href=[\"']([^\"']+)[\"']/i) || [])[1] : null;\n  if (!href) add('canonical', shell ? 'INCONCLUSIVE' : 'FAIL', shell ? 'no canonical in served HTML; client-rendered — needs the deep pass' : 'homepage has no rel=canonical');\n  else if (!matches(host(href))) add('canonical', 'FAIL', `canonical host is ${host(href)}, expected ${productionHost}`);\n  else add('canonical', 'PASS', href);\n\n  const robotsMeta = (html.match(/<meta[^>]+name=[\"']robots[\"'][^>]+content=[\"']([^\"']*)[\"']/i) || [])[1] || '';\n  if (/noindex/i.test(robotsMeta)) add('indexability', 'FAIL', `page is set to noindex (${robotsMeta})`);\n  else add('indexability', 'PASS', 'no noindex directive');\n\n  // NAP: compare digits, not formatting.\n  const clientRows = a.Get_client.outputs.body.value;\n  const wanted = clientRows && clientRows.length ? String(clientRows[0].CanonicalPhone || '').replace(/\\D/g, '').replace(/^1(\\d{10})$/, '$1') : '';\n  if (!wanted) add('nap', 'INCONCLUSIVE', 'no CanonicalPhone on the client record — not checked');\n  else {\n    const found = [...html.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ').matchAll(/(?:\\+?1[\\s.\\-]?)?\\(?\\d{3}\\)?[\\s.\\-]?\\d{3}[\\s.\\-]?\\d{4}/g)]\n      .map(m => m[0].replace(/\\D/g, '').replace(/^1(\\d{10})$/, '$1'));\n    if (found.includes(wanted)) add('nap', 'PASS', 'canonical phone present on the homepage');\n    else if (!found.length) add('nap', 'WARN', 'no phone number in the served HTML (may be client-rendered)');\n    else add('nap', 'WARN', `homepage shows ${[...new Set(found)].join(', ')} but the canonical number is ${wanted}`);\n  }\n\n  if (shell) add('rendering', 'INCONCLUSIVE', 'client-rendered: a raw GET sees the shell, not the page');\n}\n\nconst rank = { PASS: 0, INCONCLUSIVE: 1, WARN: 2, FAIL: 3 };\nconst verdict = out.reduce((w, c) => rank[c.verdict] > rank[w] ? c.verdict : w, 'PASS');\nreturn {\n  verdict,\n  checks: out,\n  failures: out.filter(c => c.verdict === 'FAIL'),\n  needs_deep_pass: out.some(c => c.verdict === 'INCONCLUSIVE'),\n  summary: out.filter(c => c.verdict !== 'PASS').map(c => `${c.verdict}: ${c.detail}`).join('\\n')\n};"
+      },
+      "description": "Mirrors scripts/bot22a-qa.mjs. Keep the two in step — the Node version is the one with 36 tests, so change it first and port the change here."
+    },
+
+    "Post_the_card": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Run_the_checks": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_teams",
+          "operationId": "PostMessageToChannelV3",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+        },
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+          "body/recipient/channelId": "@parameters('taasflow_Channel_Marketing')",
+          "body/messageBody": "<h3>Pre-launch QA — @{outputs('Compose_production_host')} — @{body('Run_the_checks')?['verdict']}</h3><p>@{join(select(body('Run_the_checks')?['checks'], concat(item()?['verdict'], ' — ', item()?['id'], ': ', item()?['detail'])), '<br>')}</p>@{if(body('Run_the_checks')?['needs_deep_pass'], concat('<p><b>Deep pass still required.</b> Say <code>deep QA ', triggerBody()?['url'], '</code> in Dispatch — the INCONCLUSIVE rows above are not passes.</p>'), '')}"
+        }
+      }
+    },
+
+    "File_the_RAID_row": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Post_the_card": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "PostItem",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "RAID",
+          "item/Title": "Launch QA @{triggerBody()?['url']}: 22a @{body('Run_the_checks')?['verdict']}",
+          "item/RaidClient": "@{if(empty(body('Get_client')?['value']), null, body('Get_client')?['value'][0]?['ID'])}",
+          "item/RaidType": "@{if(equals(body('Run_the_checks')?['verdict'],'FAIL'), 'Issue', 'Action')}",
+          "item/Status": "@{if(equals(body('Run_the_checks')?['verdict'],'PASS'), 'Done', 'Open')}",
+          "item/Source": "bot22",
+          "item/Notes": "@{body('Run_the_checks')?['summary']}\n\nDeep pass required: @{body('Run_the_checks')?['needs_deep_pass']}"
+        }
+      },
+      "description": "Bot 16 gates every launch on this row reading '22a passed + deep QA passed'."
+    },
+
+    "Save_the_report": {
+      "type": "OpenApiConnection",
+      "runAfter": { "File_the_RAID_row": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "CreateFile",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "folderPath": "/AgentFiles/QA/@{coalesce(triggerBody()?['client_slug'],'unassigned')}",
+          "name": "@{formatDateTime(utcNow(),'yyyy-MM-dd-HHmm')}-22a.json",
+          "body": "@{string(body('Run_the_checks'))}"
+        }
+      }
+    }
+  },
+  "outputs": {}
+}

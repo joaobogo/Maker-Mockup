@@ -1,0 +1,377 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 23,
+    "name": "Lead Speed-to-Response",
+    "class": "PURE_PA",
+    "trigger": "HTTP request (child flow) — every lead source POSTs here",
+    "sla": "in front of a human within 5 minutes; escalation at 15 and 45",
+    "externalKeys": ["taasflow_ClaudeApiKey", "taasflow_AttioApiKey"]
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": {
+        "schema": {
+          "type": "object",
+          "required": ["source_hint", "raw"],
+          "properties": {
+            "source_hint": { "type": "string", "enum": ["outlook", "forms", "bot9", "webhook", "apollo"] },
+            "raw": { "type": "string", "description": "subject + HTML-stripped body, or the raw JSON payload as text" },
+            "received_at": { "type": "string" },
+            "client_slug": { "type": "string" },
+            "reply_to": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "actions": {
+    "Init_run_id": {
+      "type": "InitializeVariable",
+      "runAfter": {},
+      "inputs": { "variables": [{ "name": "runId", "type": "string", "value": "@{workflow().run.name}" }] }
+    },
+    "Init_started": {
+      "type": "InitializeVariable",
+      "runAfter": { "Init_run_id": ["Succeeded"] },
+      "inputs": { "variables": [{ "name": "startedAt", "type": "string", "value": "@{utcNow()}" }] }
+    },
+    "Init_claimed": {
+      "type": "InitializeVariable",
+      "runAfter": { "Init_started": ["Succeeded"] },
+      "inputs": { "variables": [{ "name": "claimed", "type": "boolean", "value": false }] }
+    },
+
+    "Accept_immediately": {
+      "type": "Response",
+      "runAfter": { "Init_claimed": ["Succeeded"] },
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 202,
+        "body": { "ok": true, "accepted": true, "runId": "@{variables('runId')}" }
+      },
+      "description": "Respond before any work. This run lives for 45 minutes because of the escalation timers; a caller that waited for the final result would time out at 120 seconds and every lead source would retry, duplicating leads."
+    },
+
+    "Parse_lead_with_Claude": {
+      "type": "Http",
+      "runAfter": { "Accept_immediately": ["Succeeded"] },
+      "inputs": {
+        "method": "POST",
+        "uri": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "@parameters('taasflow_ClaudeApiKey')"
+        },
+        "body": {
+          "model": "@parameters('taasflow_ClaudeModel_Fast')",
+          "max_tokens": 600,
+          "temperature": 0,
+          "system": "@parameters('rubric_lead_parser')",
+          "messages": [
+            {
+              "role": "user",
+              "content": "@{json(concat('{\"source_hint\":', string(triggerBody()?['source_hint']), ',\"received_at\":', string(coalesce(triggerBody()?['received_at'], utcNow())), '}'))}\n\n---RAW---\n@{triggerBody()?['raw']}"
+            },
+            { "role": "assistant", "content": "{" }
+          ]
+        },
+        "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT5S" }
+      },
+      "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } }
+    },
+
+    "Parse_model_output": {
+      "type": "ParseJson",
+      "runAfter": { "Parse_lead_with_Claude": ["Succeeded"] },
+      "description": "The assistant turn is prefilled with '{' so the model cannot open with prose; we re-attach it here.",
+      "inputs": {
+        "content": "@json(concat('{', body('Parse_lead_with_Claude')?['content'][0]?['text']))",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "is_actionable_lead": { "type": "boolean" },
+            "name": {}, "first_name": {}, "email": {}, "phone": {}, "company": {},
+            "service": {}, "message": {}, "location": {},
+            "source": { "type": "string" },
+            "urgency": { "type": "string" },
+            "confidence": { "type": "string" },
+            "parse_note": {}
+          }
+        }
+      }
+    },
+
+    "Is_it_actually_a_lead": {
+      "type": "If",
+      "runAfter": { "Parse_model_output": ["Succeeded"] },
+      "expression": {
+        "and": [{ "equals": ["@body('Parse_model_output')?['is_actionable_lead']", true] }]
+      },
+      "actions": {
+        "Create_Attio_person": {
+          "type": "Http",
+          "runAfter": {},
+          "inputs": {
+            "method": "PUT",
+            "uri": "https://api.attio.com/v2/objects/people/records/simple?matching_attribute=email_addresses",
+            "headers": {
+              "authorization": "Bearer @{parameters('taasflow_AttioApiKey')}",
+              "content-type": "application/json"
+            },
+            "body": {
+              "data": {
+                "values": {
+                  "name": [{ "full_name": "@{body('Parse_model_output')?['name']}" }],
+                  "email_addresses": ["@body('Parse_model_output')?['email']"],
+                  "phone_numbers": ["@body('Parse_model_output')?['phone']"],
+                  "description": "@{body('Parse_model_output')?['message']}"
+                }
+              }
+            },
+            "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT5S" }
+          },
+          "description": "PUT + matching_attribute is an upsert: a repeat enquiry updates the person instead of creating a duplicate."
+        },
+
+        "Create_Attio_deal": {
+          "type": "Http",
+          "runAfter": { "Create_Attio_person": ["Succeeded", "Failed"] },
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.attio.com/v2/objects/deals/records",
+            "headers": {
+              "authorization": "Bearer @{parameters('taasflow_AttioApiKey')}",
+              "content-type": "application/json"
+            },
+            "body": {
+              "data": {
+                "values": {
+                  "name": [{ "value": "@{coalesce(body('Parse_model_output')?['company'], body('Parse_model_output')?['name'], 'Inbound lead')} — @{coalesce(body('Parse_model_output')?['service'], 'enquiry')}" }],
+                  "stage": [{ "status": "New lead" }],
+                  "associated_people": [{ "target_object": "people", "target_record_id": "@{body('Create_Attio_person')?['data']?['id']?['record_id']}" }],
+                  "lead_source": [{ "value": "@{body('Parse_model_output')?['source']}" }]
+                }
+              }
+            },
+            "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT5S" }
+          }
+        },
+
+        "Post_lead_card_to_Teams": {
+          "type": "OpenApiConnection",
+          "runAfter": { "Create_Attio_deal": ["Succeeded", "Failed", "Skipped"] },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "PostMessageToChannelV3",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "poster": "Flow bot",
+              "location": "Channel",
+              "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+              "body/recipient/channelId": "@parameters('taasflow_Channel_Leads')",
+              "body/messageBody": "<h3>@{if(equals(body('Parse_model_output')?['urgency'],'emergency'),'🚨 EMERGENCY LEAD','New lead')} — @{coalesce(body('Parse_model_output')?['name'],'name not parsed')}</h3><p><b>Service:</b> @{coalesce(body('Parse_model_output')?['service'],'—')}<br><b>Phone:</b> @{coalesce(body('Parse_model_output')?['phone'],'—')}<br><b>Email:</b> @{coalesce(body('Parse_model_output')?['email'],'—')}<br><b>Source:</b> @{body('Parse_model_output')?['source']}<br><b>Parse confidence:</b> @{body('Parse_model_output')?['confidence']}</p><blockquote>@{coalesce(body('Parse_model_output')?['message'],'(no message body)')}</blockquote><p><b>Owner: react 👀 to claim.</b> Unclaimed at 15 minutes escalates.</p>"
+            }
+          }
+        },
+
+        "Remember_this_lead": {
+          "type": "OpenApiConnection",
+          "runAfter": { "Post_lead_card_to_Teams": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "PostItem",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "@parameters('taasflow_SiteUrl')",
+              "table": "AgentState",
+              "item/Title": "leads-@{body('Post_lead_card_to_Teams')?['id']}",
+              "item/StateValue": "@{json(concat('{\"claimed\":false,\"postedAt\":\"', utcNow(), '\",\"escalations\":0,\"name\":\"', coalesce(body('Parse_model_output')?['name'],''), '\"}'))}",
+              "item/UpdatedAt": "@{utcNow()}"
+            }
+          }
+        },
+
+        "Wait_15_minutes": {
+          "type": "Wait",
+          "runAfter": { "Remember_this_lead": ["Succeeded"] },
+          "inputs": { "interval": { "count": 15, "unit": "Minute" } }
+        },
+
+        "Check_for_claim_reaction": {
+          "type": "OpenApiConnection",
+          "runAfter": { "Wait_15_minutes": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_webcontents",
+              "operationId": "InvokeHttp",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_webcontents"
+            },
+            "parameters": {
+              "Uri": "https://graph.microsoft.com/v1.0/teams/@{parameters('taasflow_TeamId')}/channels/@{parameters('taasflow_Channel_Leads')}/messages/@{body('Post_lead_card_to_Teams')?['id']}",
+              "Method": "GET"
+            },
+            "authentication": "@parameters('$authentication')"
+          },
+          "description": "HTTP with Microsoft Entra ID — delegated, no app registration. Returns the message including its reactions collection."
+        },
+
+        "Escalate_if_unclaimed": {
+          "type": "If",
+          "runAfter": { "Check_for_claim_reaction": ["Succeeded", "Failed"] },
+          "expression": {
+            "and": [
+              { "equals": ["@length(coalesce(body('Check_for_claim_reaction')?['reactions'], json('[]')))", 0] }
+            ]
+          },
+          "actions": {
+            "Escalation_1_tag_John": {
+              "type": "OpenApiConnection",
+              "runAfter": {},
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToChannelV3",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Channel",
+                  "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+                  "body/recipient/channelId": "@parameters('taasflow_Channel_Leads')",
+                  "body/messageBody": "<p><b>UNCLAIMED LEAD 15m</b> — @{coalesce(body('Parse_model_output')?['name'],'unknown')}, @{coalesce(body('Parse_model_output')?['service'],'enquiry')}, @{coalesce(body('Parse_model_output')?['phone'],'no phone')}<br><at>@{parameters('taasflow_EscalationUser')}</at> — nobody has claimed this. Speed-to-lead is the whole game.</p>"
+                }
+              }
+            },
+            "Wait_another_30_minutes": {
+              "type": "Wait",
+              "runAfter": { "Escalation_1_tag_John": ["Succeeded"] },
+              "inputs": { "interval": { "count": 30, "unit": "Minute" } }
+            },
+            "Re_check_claim": {
+              "type": "OpenApiConnection",
+              "runAfter": { "Wait_another_30_minutes": ["Succeeded"] },
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_webcontents",
+                  "operationId": "InvokeHttp",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_webcontents"
+                },
+                "parameters": {
+                  "Uri": "https://graph.microsoft.com/v1.0/teams/@{parameters('taasflow_TeamId')}/channels/@{parameters('taasflow_Channel_Leads')}/messages/@{body('Post_lead_card_to_Teams')?['id']}",
+                  "Method": "GET"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "Still_unclaimed_draft_holding_reply": {
+              "type": "If",
+              "runAfter": { "Re_check_claim": ["Succeeded", "Failed"] },
+              "expression": {
+                "and": [
+                  { "equals": ["@length(coalesce(body('Re_check_claim')?['reactions'], json('[]')))", 0] },
+                  { "not": { "equals": ["@coalesce(body('Parse_model_output')?['email'], '')", ""] } }
+                ]
+              },
+              "actions": {
+                "Create_holding_reply_draft": {
+                  "type": "OpenApiConnection",
+                  "runAfter": {},
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "CreateDraftMessage",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "message/To": "@body('Parse_model_output')?['email']",
+                      "message/Subject": "Got your message — @{coalesce(body('Parse_model_output')?['service'],'your enquiry')}",
+                      "message/Body": "<p>Hi @{coalesce(body('Parse_model_output')?['first_name'],'there')},</p><p>Thanks for reaching out about @{coalesce(body('Parse_model_output')?['service'],'your project')} — we've got your message and someone will call you today.</p><p>If it's urgent, you can reach us directly on the number below.</p>",
+                      "message/Importance": "Normal"
+                    }
+                  },
+                  "description": "DRAFT ONLY. Bots draft, humans send — this never leaves the mailbox on its own."
+                }
+              },
+              "else": { "actions": {} }
+            }
+          },
+          "else": {
+            "actions": {
+              "Mark_claimed": {
+                "type": "SetVariable",
+                "runAfter": {},
+                "inputs": { "name": "claimed", "value": true }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "actions": {
+          "Log_not_a_lead": {
+            "type": "OpenApiConnection",
+            "runAfter": {},
+            "inputs": {
+              "host": {
+                "connectionName": "shared_sharepointonline",
+                "operationId": "PostItem",
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+              },
+              "parameters": {
+                "dataset": "@parameters('taasflow_SiteUrl')",
+                "table": "AgentLog",
+                "item/Title": "bot23 skip",
+                "item/Bot": "bot23",
+                "item/RunId": "@variables('runId')",
+                "item/Action": "parse",
+                "item/Status": "skip",
+                "item/Message": "@{body('Parse_model_output')?['parse_note']}"
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "Log_the_run": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Is_it_actually_a_lead": ["Succeeded", "Failed"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "PostItem",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentLog",
+          "item/Title": "bot23 lead",
+          "item/Bot": "bot23",
+          "item/RunId": "@variables('runId')",
+          "item/LogClient": "@{coalesce(triggerBody()?['client_slug'],'')}",
+          "item/Action": "lead_intake",
+          "item/Status": "ok",
+          "item/DurationMs": "@div(sub(ticks(utcNow()), ticks(variables('startedAt'))), 10000)",
+          "item/TokensIn": "@coalesce(body('Parse_lead_with_Claude')?['usage']?['input_tokens'], 0)",
+          "item/TokensOut": "@coalesce(body('Parse_lead_with_Claude')?['usage']?['output_tokens'], 0)",
+          "item/Message": "claimed=@{variables('claimed')} source=@{coalesce(body('Parse_model_output')?['source'],'unknown')} confidence=@{coalesce(body('Parse_model_output')?['confidence'],'n/a')}"
+        }
+      },
+      "description": "claimed-in-minutes is derived from DurationMs by Bot 15's weekly report. What gets measured gets fast."
+    }
+  },
+  "outputs": {}
+}

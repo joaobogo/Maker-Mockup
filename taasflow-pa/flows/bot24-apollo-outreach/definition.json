@@ -1,0 +1,344 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 24,
+    "name": "Apollo Outreach Manager (24a — hourly reply triage)",
+    "class": "PA_PLUS_KEY",
+    "trigger": "Recurrence, hourly 08:00–18:00 weekdays",
+    "externalKeys": ["taasflow_ApolloApiKey", "taasflow_AttioApiKey", "taasflow_ClaudeApiKey"],
+    "guardrail": "This flow reads, classifies and routes. It has no action that writes or edits sequence copy, and that absence is deliberate — see docs/ownership-matrix.md."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "Hourly_in_work_hours": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Hour",
+        "interval": 1,
+        "timeZone": "Eastern Standard Time",
+        "schedule": { "hours": ["8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18"], "weekDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] }
+      }
+    }
+  },
+  "actions": {
+    "Read_cursor": {
+      "type": "OpenApiConnection",
+      "runAfter": {},
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentState",
+          "$filter": "Title eq 'apollo-cursor'",
+          "$top": 1
+        }
+      }
+    },
+    "Compose_since": {
+      "type": "Compose",
+      "runAfter": { "Read_cursor": ["Succeeded"] },
+      "inputs": "@if(empty(body('Read_cursor')?['value']), formatDateTime(addHours(utcNow(),-2),'yyyy-MM-ddTHH:mm:ssZ'), coalesce(json(body('Read_cursor')?['value'][0]?['StateValue'])?['lastMessageTs'], formatDateTime(addHours(utcNow(),-2),'yyyy-MM-ddTHH:mm:ssZ')))",
+      "description": "A cold start looks back two hours, not two years. A first run that pulls a year of replies would classify thousands of dead threads and DM someone about all of them."
+    },
+
+    "Fetch_replies": {
+      "type": "Http",
+      "runAfter": { "Compose_since": ["Succeeded"] },
+      "inputs": {
+        "method": "POST",
+        "uri": "https://api.apollo.io/api/v1/emailer_messages/search",
+        "headers": { "content-type": "application/json", "x-api-key": "@parameters('taasflow_ApolloApiKey')" },
+        "body": {
+          "reply_after": "@{outputs('Compose_since')}",
+          "email_direction": ["received"],
+          "per_page": 100,
+          "page": 1
+        },
+        "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+      }
+    },
+
+    "Any_replies": {
+      "type": "If",
+      "runAfter": { "Fetch_replies": ["Succeeded"] },
+      "expression": { "and": [{ "greater": ["@length(coalesce(body('Fetch_replies')?['emailer_messages'], json('[]')))", 0] }] },
+      "actions": {
+        "Classify_the_batch": {
+          "type": "Http",
+          "runAfter": {},
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.anthropic.com/v1/messages",
+            "headers": {
+              "content-type": "application/json",
+              "anthropic-version": "2023-06-01",
+              "x-api-key": "@parameters('taasflow_ClaudeApiKey')"
+            },
+            "body": {
+              "model": "@parameters('taasflow_ClaudeModel_Fast')",
+              "max_tokens": 1200,
+              "temperature": 0,
+              "system": "@parameters('rubric_apollo_reply_classifier')",
+              "messages": [
+                { "role": "user", "content": "@{string(json(concat('{\"replies\":', string(body('Fetch_replies')?['emailer_messages']), '}')))}" },
+                { "role": "assistant", "content": "{" }
+              ]
+            },
+            "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+          },
+          "description": "One call for the whole hour's batch."
+        },
+        "Parse_classifications": {
+          "type": "ParseJson",
+          "runAfter": { "Classify_the_batch": ["Succeeded"] },
+          "inputs": {
+            "content": "@json(concat('{', body('Classify_the_batch')?['content'][0]?['text']))",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "replies": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "label": { "type": "string" },
+                      "confidence": { "type": "string" },
+                      "sentiment": { "type": "string" },
+                      "return_date": {},
+                      "snooze_until": {},
+                      "referral": {},
+                      "successor": {},
+                      "one_line": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+
+        "For_each_classified_reply": {
+          "type": "Foreach",
+          "runAfter": { "Parse_classifications": ["Succeeded"] },
+          "foreach": "@body('Parse_classifications')?['replies']",
+          "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+          "actions": {
+            "Find_the_source_message": {
+              "type": "Query",
+              "runAfter": {},
+              "inputs": {
+                "from": "@body('Fetch_replies')?['emailer_messages']",
+                "where": "@equals(string(item()?['id']), string(items('For_each_classified_reply')?['id']))"
+              }
+            },
+            "Route_by_label": {
+              "type": "Switch",
+              "runAfter": { "Find_the_source_message": ["Succeeded"] },
+              "expression": "@items('For_each_classified_reply')?['label']",
+              "cases": {
+                "Warm": {
+                  "case": "positive",
+                  "actions": {
+                    "Hand_to_Bot_23": {
+                      "type": "Http",
+                      "runAfter": {},
+                      "inputs": {
+                        "method": "POST",
+                        "uri": "@parameters('taasflow_Bot23WebhookUrl')",
+                        "headers": { "content-type": "application/json" },
+                        "body": {
+                          "source_hint": "apollo",
+                          "received_at": "@{utcNow()}",
+                          "raw": "@{concat('From: ', coalesce(body('Find_the_source_message')[0]?['from_name'],''), ' <', coalesce(body('Find_the_source_message')[0]?['from_email'],''), '>\nCompany: ', coalesce(body('Find_the_source_message')[0]?['company'],''), '\nSequence: ', coalesce(body('Find_the_source_message')[0]?['emailer_campaign_name'],''), '\n\n', coalesce(body('Find_the_source_message')[0]?['body_text'],''))}"
+                        },
+                        "retryPolicy": { "type": "exponential", "count": 2, "interval": "PT5S" }
+                      },
+                      "description": "A warm reply IS a lead. Same 15-minute clock, same escalation, same Attio path — routed rather than reimplemented."
+                    }
+                  }
+                },
+                "Question": {
+                  "case": "question",
+                  "actions": {
+                    "Hand_questions_to_Bot_23": {
+                      "type": "Http",
+                      "runAfter": {},
+                      "inputs": {
+                        "method": "POST",
+                        "uri": "@parameters('taasflow_Bot23WebhookUrl')",
+                        "headers": { "content-type": "application/json" },
+                        "body": {
+                          "source_hint": "apollo",
+                          "received_at": "@{utcNow()}",
+                          "raw": "@{concat('From: ', coalesce(body('Find_the_source_message')[0]?['from_name'],''), ' <', coalesce(body('Find_the_source_message')[0]?['from_email'],''), '>\n\n', coalesce(body('Find_the_source_message')[0]?['body_text'],''))}"
+                        }
+                      }
+                    }
+                  }
+                },
+                "Later": {
+                  "case": "not-now",
+                  "actions": {
+                    "Snooze_in_Attio": {
+                      "type": "Http",
+                      "runAfter": {},
+                      "inputs": {
+                        "method": "POST",
+                        "uri": "https://api.attio.com/v2/tasks",
+                        "headers": { "authorization": "Bearer @{parameters('taasflow_AttioApiKey')}", "content-type": "application/json" },
+                        "body": {
+                          "data": {
+                            "content": "Re-approach @{coalesce(body('Find_the_source_message')[0]?['from_name'],'contact')} — said: @{items('For_each_classified_reply')?['one_line']}",
+                            "format": "plaintext",
+                            "deadline_at": "@{coalesce(items('For_each_classified_reply')?['snooze_until'], formatDateTime(addDays(utcNow(),45),'yyyy-MM-ddTHH:mm:ssZ'))}",
+                            "is_completed": false
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "Out": {
+                  "case": "OOO",
+                  "actions": {
+                    "Note_return_date": {
+                      "type": "Compose",
+                      "runAfter": {},
+                      "inputs": "@coalesce(items('For_each_classified_reply')?['return_date'], 'no date stated')",
+                      "description": "The next-touch push is applied by 24b's weekly reconciliation rather than an Apollo write here — no sequence mutation from this flow."
+                    }
+                  }
+                },
+                "Remove": {
+                  "case": "unsubscribe",
+                  "actions": {
+                    "Remove_from_sequence": {
+                      "type": "Http",
+                      "runAfter": {},
+                      "inputs": {
+                        "method": "POST",
+                        "uri": "https://api.apollo.io/api/v1/emailer_campaigns/remove_or_stop_contact_ids",
+                        "headers": { "content-type": "application/json", "x-api-key": "@parameters('taasflow_ApolloApiKey')" },
+                        "body": {
+                          "contact_ids": ["@{body('Find_the_source_message')[0]?['contact_id']}"],
+                          "mode": "mark_as_finished"
+                        },
+                        "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT5S" }
+                      },
+                      "description": "The one write this bot performs, and it only ever removes people. Erring toward over-removal is the cheap direction."
+                    },
+                    "Log_the_removal": {
+                      "type": "OpenApiConnection",
+                      "runAfter": { "Remove_from_sequence": ["Succeeded", "Failed"] },
+                      "inputs": {
+                        "host": {
+                          "connectionName": "shared_sharepointonline",
+                          "operationId": "PostItem",
+                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                        },
+                        "parameters": {
+                          "dataset": "@parameters('taasflow_SiteUrl')",
+                          "table": "AgentLog",
+                          "item/Title": "bot24 unsubscribe",
+                          "item/Bot": "bot24",
+                          "item/Action": "unsubscribe",
+                          "item/Status": "@{if(equals(actions('Remove_from_sequence')?['status'],'Succeeded'),'ok','fail')}",
+                          "item/Message": "@{coalesce(body('Find_the_source_message')[0]?['from_email'],'unknown')}"
+                        }
+                      },
+                      "description": "Unsubscribes are the one class of action that must be provable after the fact."
+                    }
+                  }
+                }
+              },
+              "default": {
+                "actions": {
+                  "Post_to_growth_channel": {
+                    "type": "OpenApiConnection",
+                    "runAfter": {},
+                    "inputs": {
+                      "host": {
+                        "connectionName": "shared_teams",
+                        "operationId": "PostMessageToChannelV3",
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                      },
+                      "parameters": {
+                        "poster": "Flow bot",
+                        "location": "Channel",
+                        "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+                        "body/recipient/channelId": "@parameters('taasflow_Channel_Growth')",
+                        "body/messageBody": "<p><b>@{items('For_each_classified_reply')?['label']}</b> — @{coalesce(body('Find_the_source_message')[0]?['from_name'],'unknown')} (@{coalesce(body('Find_the_source_message')[0]?['company'],'—')})<br>@{items('For_each_classified_reply')?['one_line']}<br><i>confidence: @{items('For_each_classified_reply')?['confidence']}</i></p>"
+                      }
+                    },
+                    "description": "objection, bounce, and every low-confidence classification land in front of a human. The default branch is the safe branch."
+                  }
+                }
+              }
+            }
+          }
+        },
+
+        "Advance_cursor": {
+          "type": "If",
+          "runAfter": { "For_each_classified_reply": ["Succeeded"] },
+          "expression": { "and": [{ "equals": ["@empty(body('Read_cursor')?['value'])", true] }] },
+          "description": "Advanced only after every reply in the batch has been routed. A failure mid-batch means the next run re-reads the same hour — duplicate Teams cards are recoverable, a silently skipped positive reply is not.",
+          "actions": {
+            "Create_cursor": {
+              "type": "OpenApiConnection",
+              "runAfter": {},
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PostItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taasflow_SiteUrl')",
+                  "table": "AgentState",
+                  "item/Title": "apollo-cursor",
+                  "item/StateValue": "@{concat('{\"lastMessageTs\":\"', formatDateTime(utcNow(),'yyyy-MM-ddTHH:mm:ssZ'), '\"}')}",
+                  "item/UpdatedAt": "@{utcNow()}"
+                }
+              }
+            }
+          },
+          "else": {
+            "actions": {
+              "Patch_cursor": {
+                "type": "OpenApiConnection",
+                "runAfter": {},
+                "inputs": {
+                  "host": {
+                    "connectionName": "shared_sharepointonline",
+                    "operationId": "PatchItem",
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                  },
+                  "parameters": {
+                    "dataset": "@parameters('taasflow_SiteUrl')",
+                    "table": "AgentState",
+                    "id": "@body('Read_cursor')?['value'][0]?['ID']",
+                    "item/Title": "apollo-cursor",
+                    "item/StateValue": "@{concat('{\"lastMessageTs\":\"', formatDateTime(utcNow(),'yyyy-MM-ddTHH:mm:ssZ'), '\"}')}",
+                    "item/UpdatedAt": "@{utcNow()}"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": { "actions": {} }
+    }
+  },
+  "outputs": {}
+}

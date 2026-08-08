@@ -16,7 +16,7 @@ this kit defines the **contract** it needs — see `foundation/`.
 |---|---|---|
 | `foundation/` | SharePoint schemas, PnP provisioning script, environment-variable map, shared connector notes | Provisioning needs a tenant |
 | `rubrics/` | The Claude prompt rubrics named in the book (`gbp-posts.txt`, `review-handler.txt`, `librarian.txt`, …) — paste-ready | ✅ text |
-| `flows/` | One folder per bot: `definition.json` (Logic Apps / PA schema) + `BUILD.md` click-path + `README.md` contract | Import needs a tenant |
+| `flows/` | One folder per bot: `definition.json` (Logic Apps / PA schema) + `BUILD.md` — prerequisites, click-path, test procedure, gotchas | Import needs a tenant |
 | `scripts/bot21-google-ads-script.js` | Bot 21's Google Ads Script, hardened past the book's 15-line sketch | ✅ paste into Ads |
 | `scripts/bot22a-qa.mjs` | Bot 22a's deterministic QA checks, as a real CLI | ✅ `node scripts/bot22a-qa.mjs <url>` |
 | `tools/make-metrics-workbook.py` | Builds `Metrics.xlsx` with `tblRanks` / `tblReviews` / `tblAds` tables for Bots 19–21 | ✅ `python3` |
@@ -26,10 +26,9 @@ this kit defines the **contract** it needs — see `foundation/`.
 ## Quick start (no tenant needed)
 
 ```bash
-node tools/validate.mjs                          # everything in this kit is well-formed
-node scripts/bot22a-qa.mjs https://example.com   # Bot 22a, live
-npm test --prefix .                              # or: node --test tests/
-python3 tools/make-metrics-workbook.py           # writes build/Metrics.xlsx
+npm run check                                    # validate the kit, then run the test suite
+npm run qa -- https://clientdomain.com           # Bot 22a against a real site
+npm run workbook -- --sample                     # writes build/Metrics.xlsx
 ```
 
 ## Deploy order (with a tenant)

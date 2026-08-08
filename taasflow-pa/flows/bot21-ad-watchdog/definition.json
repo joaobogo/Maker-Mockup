@@ -1,0 +1,291 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 21,
+    "name": "Ad Watchdog",
+    "class": "PA_PLUS_KEY",
+    "trigger": "HTTP request — posted daily by scripts/bot21-google-ads-script.js",
+    "externalKeys": ["taasflow_ClaudeApiKey", "taasflow_Bot21Secret"],
+    "note": "No Google Ads API, no developer token, no approval process. An Ads Script pushes; this flow judges."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "When_the_Ads_script_posts": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": {
+        "schema": {
+          "type": "object",
+          "required": ["secret", "kind", "account"],
+          "properties": {
+            "version": { "type": "integer" },
+            "secret": { "type": "string" },
+            "kind": { "type": "string" },
+            "date": { "type": "string" },
+            "account": { "type": "string" },
+            "account_id": { "type": "string" },
+            "client_slug": { "type": "string" },
+            "currency": { "type": "string" },
+            "cost": { "type": "number" },
+            "clicks": { "type": "integer" },
+            "impressions": { "type": "integer" },
+            "conversions": { "type": "number" },
+            "campaigns": { "type": "array" },
+            "disapproved": { "type": "array" },
+            "budget_capped": { "type": "array" },
+            "zero_impression_campaigns": { "type": "array" }
+          }
+        }
+      }
+    }
+  },
+  "actions": {
+    "Reject_if_secret_is_wrong": {
+      "type": "If",
+      "runAfter": {},
+      "expression": { "and": [{ "not": { "equals": ["@triggerBody()?['secret']", "@parameters('taasflow_Bot21Secret')"] } }] },
+      "description": "The webhook URL is a bearer credential that lives in plain text inside every Ads account. The shared secret is the second factor.",
+      "actions": {
+        "Return_401": {
+          "type": "Response",
+          "runAfter": {},
+          "kind": "Http",
+          "inputs": { "statusCode": 401, "body": { "ok": false, "error": "bad secret" } }
+        },
+        "Stop_here": {
+          "type": "Terminate",
+          "runAfter": { "Return_401": ["Succeeded"] },
+          "inputs": { "runStatus": "Cancelled" }
+        }
+      },
+      "else": { "actions": {} }
+    },
+
+    "Accept": {
+      "type": "Response",
+      "runAfter": { "Reject_if_secret_is_wrong": ["Succeeded"] },
+      "kind": "Http",
+      "inputs": { "statusCode": 202, "body": { "ok": true } }
+    },
+
+    "Read_history": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Accept": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentState",
+          "$filter": "Title eq 'ads-@{triggerBody()?['account_id']}'",
+          "$top": 1
+        }
+      }
+    },
+
+    "Evaluate_thresholds": {
+      "type": "JavaScriptCode",
+      "runAfter": { "Read_history": ["Succeeded"] },
+      "inputs": {
+        "code": "// Deterministic. Arithmetic should never cost a token.\nconst trigger = workflowContext.trigger.outputs.body;\nconst historyItems = workflowContext.actions.Read_history.outputs.body.value;\n\nlet days = [];\nif (historyItems && historyItems.length) {\n  try { days = JSON.parse(historyItems[0].StateValue).days || []; } catch (e) { days = []; }\n}\n\n// Drop any existing row for this date so a re-run replaces rather than double-counts.\ndays = days.filter(d => d.date !== trigger.date);\n\nconst today = {\n  date: trigger.date,\n  cost: Number(trigger.cost) || 0,\n  conversions: Number(trigger.conversions) || 0,\n  clicks: Number(trigger.clicks) || 0,\n  impressions: Number(trigger.impressions) || 0,\n  disapproved: (trigger.disapproved || []).length\n};\n\n// Baseline is the 7 days BEFORE today - today must not be inside its own average.\nconst baselineDays = days.slice(-7);\nconst avg = (key) => baselineDays.length\n  ? baselineDays.reduce((s, d) => s + (Number(d[key]) || 0), 0) / baselineDays.length\n  : 0;\n\nconst avgCost = avg('cost');\nconst avgConv = avg('conversions');\nconst n = baselineDays.length;\n\nconst triggers = [];\n// Thin baselines produce noise, not signal.\nif (n >= 3) {\n  if (avgCost > 0 && today.cost >= avgCost * 1.3) triggers.push('cost_spike');\n  if (avgCost > 0 && today.cost <= avgCost * 0.5) triggers.push('cost_collapse');\n  if (avgConv >= 2 && today.conversions <= avgConv * 0.6) triggers.push('conversion_drop');\n}\nif (today.disapproved > 0) triggers.push('disapproval');\nif ((trigger.zero_impression_campaigns || []).length > 0) triggers.push('zero_impressions');\n\ndays.push(today);\ndays = days.slice(-30);\n\nreturn {\n  alert: triggers.length > 0,\n  triggers,\n  today,\n  baseline: {\n    avg_cost: Math.round(avgCost * 100) / 100,\n    avg_conversions: Math.round(avgConv * 100) / 100,\n    days_of_data: n\n  },\n  next_state: JSON.stringify({ days }),\n  state_item_id: historyItems && historyItems.length ? historyItems[0].ID : null\n};"
+      },
+      "description": "Power Automate has no sum() over an array; an Apply-to-each accumulator would be slower and racier than five lines of JavaScript. Inline Code is the right tool here."
+    },
+
+    "Persist_history": {
+      "type": "If",
+      "runAfter": { "Evaluate_thresholds": ["Succeeded"] },
+      "expression": { "and": [{ "equals": ["@body('Evaluate_thresholds')?['state_item_id']", "@null"] }] },
+      "actions": {
+        "Create_history_row": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "PostItem",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "@parameters('taasflow_SiteUrl')",
+              "table": "AgentState",
+              "item/Title": "ads-@{triggerBody()?['account_id']}",
+              "item/StateValue": "@body('Evaluate_thresholds')?['next_state']",
+              "item/UpdatedAt": "@{utcNow()}"
+            }
+          }
+        }
+      },
+      "else": {
+        "actions": {
+          "Patch_history_row": {
+            "type": "OpenApiConnection",
+            "runAfter": {},
+            "inputs": {
+              "host": {
+                "connectionName": "shared_sharepointonline",
+                "operationId": "PatchItem",
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+              },
+              "parameters": {
+                "dataset": "@parameters('taasflow_SiteUrl')",
+                "table": "AgentState",
+                "id": "@body('Evaluate_thresholds')?['state_item_id']",
+                "item/Title": "ads-@{triggerBody()?['account_id']}",
+                "item/StateValue": "@body('Evaluate_thresholds')?['next_state']",
+                "item/UpdatedAt": "@{utcNow()}"
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "Record_in_metrics": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Persist_history": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_excelonlinebusiness",
+          "operationId": "AddRowV2",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+        },
+        "parameters": {
+          "source": "sites/TaaSFlow",
+          "drive": "Documents",
+          "file": "@parameters('taasflow_MetricsWorkbookPath')",
+          "table": "tblAds",
+          "item": {
+            "date": "@{triggerBody()?['date']}",
+            "account": "@{triggerBody()?['account']}",
+            "cost": "@{triggerBody()?['cost']}",
+            "conversions": "@{triggerBody()?['conversions']}",
+            "clicks": "@{triggerBody()?['clicks']}",
+            "disapproved_count": "@{length(coalesce(triggerBody()?['disapproved'], json('[]')))}"
+          }
+        }
+      }
+    },
+
+    "Only_when_something_tripped": {
+      "type": "If",
+      "runAfter": { "Record_in_metrics": ["Succeeded", "Failed"] },
+      "expression": { "and": [{ "equals": ["@body('Evaluate_thresholds')?['alert']", true] }] },
+      "description": "On a normal day the flow ends here having spent zero tokens.",
+      "actions": {
+        "Get_recent_activity": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetItems",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "@parameters('taasflow_SiteUrl')",
+              "table": "RAID",
+              "$filter": "Modified ge datetime'@{formatDateTime(addDays(utcNow(),-14),'yyyy-MM-dd')}'",
+              "$orderby": "Modified desc",
+              "$top": 30
+            }
+          },
+          "description": "Two weeks of logged work is what lets the model tell 'PMax launched on Tuesday' from 'something is wrong'."
+        },
+        "Explain_it": {
+          "type": "Http",
+          "runAfter": { "Get_recent_activity": ["Succeeded"] },
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.anthropic.com/v1/messages",
+            "headers": {
+              "content-type": "application/json",
+              "anthropic-version": "2023-06-01",
+              "x-api-key": "@parameters('taasflow_ClaudeApiKey')"
+            },
+            "body": {
+              "model": "@parameters('taasflow_ClaudeModel_Fast')",
+              "max_tokens": 400,
+              "temperature": 0.2,
+              "system": "@parameters('rubric_ads_context')",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "@{string(json(concat('{\"account\":{\"name\":\"', triggerBody()?['account'], '\",\"client\":\"', coalesce(triggerBody()?['client_slug'],''), '\",\"currency\":\"', coalesce(triggerBody()?['currency'],'USD'), '\"},\"today\":', string(body('Evaluate_thresholds')?['today']), ',\"baseline\":', string(body('Evaluate_thresholds')?['baseline']), ',\"triggers\":', string(body('Evaluate_thresholds')?['triggers']), ',\"disapproved\":', string(coalesce(triggerBody()?['disapproved'], json('[]'))), ',\"raid_activity\":', string(body('Get_recent_activity')?['value']), '}')))}"
+                },
+                { "role": "assistant", "content": "{" }
+              ]
+            },
+            "retryPolicy": { "type": "exponential", "count": 2, "interval": "PT5S" }
+          }
+        },
+        "Parse_explanation": {
+          "type": "ParseJson",
+          "runAfter": { "Explain_it": ["Succeeded"] },
+          "inputs": {
+            "content": "@json(concat('{', body('Explain_it')?['content'][0]?['text']))",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "headline": { "type": "string" },
+                "context": { "type": "string" },
+                "severity": { "type": "string" },
+                "expected": { "type": "boolean" },
+                "check_first": {}
+              }
+            }
+          }
+        },
+        "Alert_the_ads_owner": {
+          "type": "OpenApiConnection",
+          "runAfter": { "Parse_explanation": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "PostMessageToConversation",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "poster": "Flow bot",
+              "location": "Chat with Flow bot",
+              "body/recipient": "@parameters('taasflow_AdsOwner')",
+              "body/messageBody": "<p><b>@{body('Parse_explanation')?['headline']}</b> <i>(@{body('Parse_explanation')?['severity']})</i></p><p>@{body('Parse_explanation')?['context']}</p><p><b>Triggers:</b> @{join(body('Evaluate_thresholds')?['triggers'], ', ')}<br><b>Yesterday:</b> @{triggerBody()?['currency']} @{body('Evaluate_thresholds')?['today']?['cost']} · @{body('Evaluate_thresholds')?['today']?['conversions']} conv<br><b>7-day avg:</b> @{triggerBody()?['currency']} @{body('Evaluate_thresholds')?['baseline']?['avg_cost']} · @{body('Evaluate_thresholds')?['baseline']?['avg_conversions']} conv (@{body('Evaluate_thresholds')?['baseline']?['days_of_data']} days)@{if(equals(body('Parse_explanation')?['check_first'], null), '', concat('<br><b>Check first:</b> ', body('Parse_explanation')?['check_first']))}</p>"
+            }
+          }
+        }
+      },
+      "else": { "actions": {} }
+    },
+
+    "Log_the_run": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Only_when_something_tripped": ["Succeeded", "Failed"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "PostItem",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "AgentLog",
+          "item/Title": "bot21 @{triggerBody()?['account']}",
+          "item/Bot": "bot21",
+          "item/RunId": "@{workflow().run.name}",
+          "item/LogClient": "@{coalesce(triggerBody()?['client_slug'],'')}",
+          "item/Action": "ads_check",
+          "item/Status": "@{if(body('Evaluate_thresholds')?['alert'], 'warn', 'ok')}",
+          "item/Message": "triggers=@{join(body('Evaluate_thresholds')?['triggers'], ',')}"
+        }
+      }
+    }
+  },
+  "outputs": {}
+}

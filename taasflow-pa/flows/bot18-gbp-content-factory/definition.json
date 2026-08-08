@@ -1,0 +1,291 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 18,
+    "name": "GBP Operator (18a — content factory)",
+    "class": "HYBRID",
+    "trigger": "Recurrence, Mondays 09:00 local",
+    "externalKeys": ["taasflow_ClaudeApiKey"],
+    "honesty": "There is no GBP connector, the official API needs Google approval, and profile editing is browser work. PA owns the content factory and the calendar. Execution is a Dispatch session through Chrome, or a human pasting. This flow does not pretend otherwise.",
+    "upgradePath": "If client count justifies it, apply for Google Business Profile API access (free, ~1-2 weeks). Then Publish_to_GBP becomes an HTTP action here and the bot turns green — nothing else in this definition changes."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "Mondays_at_09": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Week",
+        "interval": 1,
+        "timeZone": "Eastern Standard Time",
+        "schedule": { "weekDays": ["Monday"], "hours": ["9"], "minutes": [0] }
+      }
+    }
+  },
+  "actions": {
+    "Init_queued": {
+      "type": "InitializeVariable",
+      "runAfter": {},
+      "inputs": { "variables": [{ "name": "queued", "type": "array", "value": [] }] }
+    },
+    "Get_local_clients": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Init_queued": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_sharepointonline",
+          "operationId": "GetItems",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+        },
+        "parameters": {
+          "dataset": "@parameters('taasflow_SiteUrl')",
+          "table": "Clients",
+          "$filter": "Active eq 1 and Bot18_Enabled eq 1 and ClientType eq 'local'",
+          "$top": 200
+        }
+      }
+    },
+
+    "For_each_client": {
+      "type": "Foreach",
+      "runAfter": { "Get_local_clients": ["Succeeded"] },
+      "foreach": "@body('Get_local_clients')?['value']",
+      "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+      "actions": {
+        "This_weeks_completed_work": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetItems",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "@parameters('taasflow_SiteUrl')",
+              "table": "RAID",
+              "$filter": "RaidClient/Id eq @{items('For_each_client')?['ID']} and Status eq 'Done' and Modified ge datetime'@{formatDateTime(addDays(utcNow(),-7),'yyyy-MM-dd')}'",
+              "$orderby": "Modified desc",
+              "$top": 20
+            }
+          },
+          "description": "Real work makes real posts. This is the difference between 'we replaced a standing seam roof in Cashiers on Thursday' and a fourth generic tip about gutter maintenance."
+        },
+        "Read_post_archive": {
+          "type": "OpenApiConnection",
+          "runAfter": { "This_weeks_completed_work": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetItems",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "@parameters('taasflow_SiteUrl')",
+              "table": "AgentState",
+              "$filter": "Title eq 'gbp-archive-@{items('For_each_client')?['Slug']}'",
+              "$top": 1
+            }
+          }
+        },
+        "Compose_archive": {
+          "type": "Compose",
+          "runAfter": { "Read_post_archive": ["Succeeded"] },
+          "inputs": "@if(empty(body('Read_post_archive')?['value']), json('[]'), coalesce(json(body('Read_post_archive')?['value'][0]?['StateValue'])?['angles'], json('[]')))"
+        },
+
+        "Write_the_week": {
+          "type": "Http",
+          "runAfter": { "Compose_archive": ["Succeeded"] },
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.anthropic.com/v1/messages",
+            "headers": {
+              "content-type": "application/json",
+              "anthropic-version": "2023-06-01",
+              "x-api-key": "@parameters('taasflow_ClaudeApiKey')"
+            },
+            "body": {
+              "model": "@parameters('taasflow_ClaudeModel_Judgment')",
+              "max_tokens": 1500,
+              "temperature": 0.7,
+              "system": "@parameters('rubric_gbp_posts')",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "@{string(json(concat('{\"client\":{\"name\":\"', items('For_each_client')?['Title'], '\",\"slug\":\"', items('For_each_client')?['Slug'], '\",\"phone\":\"', coalesce(items('For_each_client')?['CanonicalPhone'],''), '\",\"site\":\"https://', coalesce(items('For_each_client')?['ProductionDomain'],''), '\"},\"week_of\":\"', formatDateTime(utcNow(),'yyyy-MM-dd'), '\",\"raid_completed\":', string(body('This_weeks_completed_work')?['value']), ',\"archive\":', string(outputs('Compose_archive')), ',\"constraints\":{\"max_chars\":1500,\"utm_campaign\":\"gbp_post\"}}')))}"
+                },
+                { "role": "assistant", "content": "{" }
+              ]
+            },
+            "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+          }
+        },
+        "Parse_the_post": {
+          "type": "ParseJson",
+          "runAfter": { "Write_the_week": ["Succeeded"] },
+          "inputs": {
+            "content": "@json(concat('{', body('Write_the_week')?['content'][0]?['text']))",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "angle": { "type": "string" },
+                "update_post": {
+                  "type": "object",
+                  "properties": {
+                    "body": { "type": "string" },
+                    "cta_type": { "type": "string" },
+                    "cta_url": { "type": "string" }
+                  }
+                },
+                "photo_caption": { "type": "string" },
+                "qa_suggestion": {},
+                "flag_thin_week": { "type": "boolean" },
+                "notes": { "type": "string" }
+              }
+            }
+          }
+        },
+
+        "Reject_a_repeated_angle": {
+          "type": "If",
+          "runAfter": { "Parse_the_post": ["Succeeded"] },
+          "expression": {
+            "and": [
+              { "equals": ["@contains(toLower(string(take(outputs('Compose_archive'), 6))), toLower(body('Parse_the_post')?['angle']))", false] }
+            ]
+          },
+          "description": "Deterministic backstop for rubric rule 2. The model is told not to repeat an angle; this checks that it did not, because a de-dup rule enforced only by the thing being de-duped is not enforced.",
+          "actions": {
+            "Queue_the_post": {
+              "type": "OpenApiConnection",
+              "runAfter": {},
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "CreateFile",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taasflow_SiteUrl')",
+                  "folderPath": "/AgentFiles/GBP-Queue/@{items('For_each_client')?['Slug']}/pending",
+                  "name": "@{formatDateTime(utcNow(),'yyyy-MM-dd')}.html",
+                  "body": "<h2>@{items('For_each_client')?['Title']} — week of @{formatDateTime(utcNow(),'yyyy-MM-dd')}</h2><p><b>Angle:</b> @{body('Parse_the_post')?['angle']}@{if(body('Parse_the_post')?['flag_thin_week'], ' <span style=\"color:#b3453c\">(THIN WEEK — no completed work to draw on)</span>', '')}</p><h3>Update post</h3><pre>@{body('Parse_the_post')?['update_post']?['body']}</pre><p><b>CTA:</b> @{body('Parse_the_post')?['update_post']?['cta_type']} → @{body('Parse_the_post')?['update_post']?['cta_url']}</p><h3>Photo caption</h3><p>@{body('Parse_the_post')?['photo_caption']}</p><h3>Q&amp;A suggestion</h3><pre>@{string(coalesce(body('Parse_the_post')?['qa_suggestion'],'—'))}</pre><hr><p><i>@{body('Parse_the_post')?['notes']}</i></p><p><i>Post this via Dispatch (\"run the GBP queue\") or paste manually, then move this file to ../posted/.</i></p>"
+                }
+              }
+            },
+            "Remember_the_angle": {
+              "type": "If",
+              "runAfter": { "Queue_the_post": ["Succeeded"] },
+              "expression": { "and": [{ "equals": ["@empty(body('Read_post_archive')?['value'])", true] }] },
+              "actions": {
+                "Create_archive": {
+                  "type": "OpenApiConnection",
+                  "runAfter": {},
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_sharepointonline",
+                      "operationId": "PostItem",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                    },
+                    "parameters": {
+                      "dataset": "@parameters('taasflow_SiteUrl')",
+                      "table": "AgentState",
+                      "item/Title": "gbp-archive-@{items('For_each_client')?['Slug']}",
+                      "item/StateValue": "@{concat('{\"angles\":[{\"date\":\"', formatDateTime(utcNow(),'yyyy-MM-dd'), '\",\"angle\":\"', body('Parse_the_post')?['angle'], '\"}]}')}",
+                      "item/UpdatedAt": "@{utcNow()}"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Patch_archive": {
+                    "type": "OpenApiConnection",
+                    "runAfter": {},
+                    "inputs": {
+                      "host": {
+                        "connectionName": "shared_sharepointonline",
+                        "operationId": "PatchItem",
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                      },
+                      "parameters": {
+                        "dataset": "@parameters('taasflow_SiteUrl')",
+                        "table": "AgentState",
+                        "id": "@body('Read_post_archive')?['value'][0]?['ID']",
+                        "item/Title": "gbp-archive-@{items('For_each_client')?['Slug']}",
+                        "item/StateValue": "@{concat('{\"angles\":', string(take(union(json(concat('[{\"date\":\"', formatDateTime(utcNow(),'yyyy-MM-dd'), '\",\"angle\":\"', body('Parse_the_post')?['angle'], '\"}]')), outputs('Compose_archive')), 12)), '}')}",
+                        "item/UpdatedAt": "@{utcNow()}"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "Note_it_queued": {
+              "type": "AppendToArrayVariable",
+              "runAfter": { "Remember_the_angle": ["Succeeded"] },
+              "inputs": { "name": "queued", "value": "@items('For_each_client')?['Title']" }
+            }
+          },
+          "else": {
+            "actions": {
+              "Flag_the_repeat": {
+                "type": "OpenApiConnection",
+                "runAfter": {},
+                "inputs": {
+                  "host": {
+                    "connectionName": "shared_sharepointonline",
+                    "operationId": "PostItem",
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                  },
+                  "parameters": {
+                    "dataset": "@parameters('taasflow_SiteUrl')",
+                    "table": "AgentLog",
+                    "item/Title": "bot18 repeat angle",
+                    "item/Bot": "bot18",
+                    "item/LogClient": "@{items('For_each_client')?['Slug']}",
+                    "item/Action": "content_factory",
+                    "item/Status": "warn",
+                    "item/Message": "Angle '@{body('Parse_the_post')?['angle']}' repeats one from the last 6 posts — not queued. This client needs source material, not another generation."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "Tell_the_marketing_channel": {
+      "type": "If",
+      "runAfter": { "For_each_client": ["Succeeded"] },
+      "expression": { "and": [{ "greater": ["@length(variables('queued'))", 0] }] },
+      "actions": {
+        "Post_the_queue_notice": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "PostMessageToChannelV3",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "poster": "Flow bot",
+              "location": "Channel",
+              "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+              "body/recipient/channelId": "@parameters('taasflow_Channel_Marketing')",
+              "body/messageBody": "<p><b>GBP queue ready — @{join(variables('queued'), ', ')}</b></p><p>Say <code>run the GBP queue</code> to Claude in Dispatch, or open /AgentFiles/GBP-Queue/{client}/pending/ and paste manually. Move each file to <code>posted/</code> when it's live — that move is what stops next week repeating this week's angle.</p>"
+            }
+          }
+        }
+      },
+      "else": { "actions": {} }
+    }
+  },
+  "outputs": {}
+}

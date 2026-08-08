@@ -1,0 +1,224 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "x-taasflow": {
+    "bot": 25,
+    "name": "Knowledge Librarian",
+    "class": "PA_PLUS_KEY",
+    "trigger": "Teams — when keywords are mentioned ('ask:') in #ask",
+    "externalKeys": ["taasflow_NotionApiKey", "taasflow_ClaudeApiKey"],
+    "note": "Graph /search/query covers SharePoint + OneDrive + Teams in one call. Notion is a second call because real process knowledge lives there too."
+  },
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "When_someone_asks": {
+      "type": "OpenApiConnection",
+      "inputs": {
+        "host": {
+          "connectionName": "shared_teams",
+          "operationId": "OnNewChannelMessageMentioningKeywords",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+        },
+        "parameters": {
+          "keywords": "ask:",
+          "groupId": "@parameters('taasflow_TeamId')",
+          "channelId": "@parameters('taasflow_Channel_Ask')"
+        }
+      },
+      "recurrence": { "frequency": "Minute", "interval": 3 }
+    }
+  },
+  "actions": {
+    "Compose_question": {
+      "type": "Compose",
+      "runAfter": {},
+      "inputs": "@trim(replace(replace(coalesce(triggerOutputs()?['body/body/plainTextContent'], triggerOutputs()?['body/body/content'], ''), 'ask:', ''), 'Ask:', ''))"
+    },
+
+    "Search_Microsoft_365": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Compose_question": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_webcontents",
+          "operationId": "InvokeHttp",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_webcontents"
+        },
+        "parameters": {
+          "Uri": "https://graph.microsoft.com/v1.0/search/query",
+          "Method": "POST",
+          "Body": {
+            "requests": [
+              {
+                "entityTypes": ["driveItem", "chatMessage"],
+                "query": { "queryString": "@{outputs('Compose_question')}" },
+                "from": 0,
+                "size": 15,
+                "fields": ["name", "webUrl", "lastModifiedDateTime", "createdBy", "summary"]
+              }
+            ]
+          },
+          "ContentType": "application/json"
+        },
+        "authentication": "@parameters('$authentication')"
+      },
+      "description": "Delegated Graph via the Entra HTTP connector — no app registration, no admin consent. Results are scoped to what the service account can already see, which is the correct security boundary for a librarian."
+    },
+
+    "Search_Notion": {
+      "type": "Http",
+      "runAfter": { "Compose_question": ["Succeeded"] },
+      "inputs": {
+        "method": "POST",
+        "uri": "https://api.notion.com/v1/search",
+        "headers": {
+          "authorization": "Bearer @{parameters('taasflow_NotionApiKey')}",
+          "notion-version": "2022-06-28",
+          "content-type": "application/json"
+        },
+        "body": {
+          "query": "@{outputs('Compose_question')}",
+          "page_size": 10,
+          "sort": { "direction": "descending", "timestamp": "last_edited_time" }
+        },
+        "retryPolicy": { "type": "exponential", "count": 2, "interval": "PT5S" }
+      }
+    },
+
+    "Normalise_results": {
+      "type": "JavaScriptCode",
+      "runAfter": { "Search_Microsoft_365": ["Succeeded", "Failed"], "Search_Notion": ["Succeeded", "Failed"] },
+      "inputs": {
+        "code": "const a = workflowContext.actions;\nconst results = [];\n\n// --- Graph\ntry {\n  const hits = a.Search_Microsoft_365.outputs.body.value[0].hitsContainers[0].hits || [];\n  for (const h of hits) {\n    const r = h.resource || {};\n    results.push({\n      source: (r['@odata.type'] || '').includes('chatMessage') ? 'teams' : 'sharepoint',\n      title: r.name || (r.from && r.from.user ? `message from ${r.from.user.displayName}` : 'untitled'),\n      url: r.webUrl || r.link || '',\n      last_modified: r.lastModifiedDateTime || r.createdDateTime || '',\n      author: (r.createdBy && r.createdBy.user && r.createdBy.user.displayName) || '',\n      snippet: (h.summary || '').replace(/<[^>]+>/g, ' ').slice(0, 900)\n    });\n  }\n} catch (e) { /* a failed search is fewer results, not a failed answer */ }\n\n// --- Notion\ntry {\n  for (const p of (a.Search_Notion.outputs.body.results || [])) {\n    let title = 'untitled';\n    try {\n      const props = p.properties || {};\n      const key = Object.keys(props).find(k => props[k].type === 'title');\n      if (key && props[key].title.length) title = props[key].title.map(t => t.plain_text).join('');\n    } catch (e) {}\n    results.push({\n      source: 'notion', title, url: p.url || '',\n      last_modified: p.last_edited_time || '', author: '', snippet: ''\n    });\n  }\n} catch (e) {}\n\n// Documents outrank chat messages: a SOP is what the company decided, a message is\n// what one person said once. The rubric relies on this ordering.\nconst weight = s => (s === 'teams' ? 1 : 0);\nresults.sort((x, y) => weight(x.source) - weight(y.source) || String(y.last_modified).localeCompare(String(x.last_modified)));\n\nreturn { count: results.length, results: results.slice(0, 20) };"
+      }
+    },
+
+    "Answer_from_sources_only": {
+      "type": "Http",
+      "runAfter": { "Normalise_results": ["Succeeded"] },
+      "inputs": {
+        "method": "POST",
+        "uri": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "@parameters('taasflow_ClaudeApiKey')"
+        },
+        "body": {
+          "model": "@parameters('taasflow_ClaudeModel_Judgment')",
+          "max_tokens": 1200,
+          "temperature": 0.1,
+          "system": "@parameters('rubric_librarian')",
+          "messages": [
+            {
+              "role": "user",
+              "content": "@{string(json(concat('{\"question\":', string(json(concat('\"', replace(outputs('Compose_question'), '\"', '\\\\\"'), '\"'))), ',\"asked_by\":\"', coalesce(triggerOutputs()?['body/from/user/displayName'],'someone'), '\",\"results\":', string(body('Normalise_results')?['results']), '}')))}"
+            },
+            { "role": "assistant", "content": "{" }
+          ]
+        },
+        "retryPolicy": { "type": "exponential", "count": 2, "interval": "PT5S" }
+      }
+    },
+
+    "Parse_answer": {
+      "type": "ParseJson",
+      "runAfter": { "Answer_from_sources_only": ["Succeeded"] },
+      "inputs": {
+        "content": "@json(concat('{', body('Answer_from_sources_only')?['content'][0]?['text']))",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answer": { "type": "string" },
+            "sources": { "type": "array" },
+            "confidence": { "type": "string" },
+            "conflict": { "type": "boolean" },
+            "not_documented": { "type": "boolean" },
+            "suggest_documenting": {}
+          }
+        }
+      }
+    },
+
+    "Reply_in_thread": {
+      "type": "OpenApiConnection",
+      "runAfter": { "Parse_answer": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "connectionName": "shared_teams",
+          "operationId": "PostReplyToMessage",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+        },
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "@parameters('taasflow_TeamId')",
+          "body/recipient/channelId": "@parameters('taasflow_Channel_Ask')",
+          "messageId": "@triggerOutputs()?['body/id']",
+          "body/messageBody": "<p>@{body('Parse_answer')?['answer']}</p>@{if(body('Parse_answer')?['conflict'], '<p><b>Note:</b> the sources disagree — both are linked above with their dates.</p>', '')}@{if(equals(coalesce(body('Parse_answer')?['suggest_documenting'], ''), ''), '', concat('<p><i>Gap: ', body('Parse_answer')?['suggest_documenting'], '</i></p>'))}<p><sub>searched @{body('Normalise_results')?['count']} results · confidence: @{body('Parse_answer')?['confidence']}</sub></p>"
+        }
+      }
+    },
+
+    "Record_the_gap": {
+      "type": "If",
+      "runAfter": { "Reply_in_thread": ["Succeeded"] },
+      "expression": { "and": [{ "equals": ["@body('Parse_answer')?['not_documented']", true] }] },
+      "description": "Every unanswered question is a documentation gap. Friday's digest lists them, which is how this bot compounds instead of plateauing.",
+      "actions": {
+        "Log_the_gap": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "PostItem",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "@parameters('taasflow_SiteUrl')",
+              "table": "AgentLog",
+              "item/Title": "bot25 gap",
+              "item/Bot": "bot25",
+              "item/RunId": "@{workflow().run.name}",
+              "item/Action": "knowledge_gap",
+              "item/Status": "warn",
+              "item/Message": "Q: @{outputs('Compose_question')} — @{coalesce(body('Parse_answer')?['suggest_documenting'],'no SOP suggested')}"
+            }
+          }
+        }
+      },
+      "else": {
+        "actions": {
+          "Log_the_answer": {
+            "type": "OpenApiConnection",
+            "runAfter": {},
+            "inputs": {
+              "host": {
+                "connectionName": "shared_sharepointonline",
+                "operationId": "PostItem",
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+              },
+              "parameters": {
+                "dataset": "@parameters('taasflow_SiteUrl')",
+                "table": "AgentLog",
+                "item/Title": "bot25 answer",
+                "item/Bot": "bot25",
+                "item/RunId": "@{workflow().run.name}",
+                "item/Action": "answer",
+                "item/Status": "ok",
+                "item/TokensIn": "@coalesce(body('Answer_from_sources_only')?['usage']?['input_tokens'], 0)",
+                "item/TokensOut": "@coalesce(body('Answer_from_sources_only')?['usage']?['output_tokens'], 0)",
+                "item/Message": "@{outputs('Compose_question')}"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "outputs": {}
+}

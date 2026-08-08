@@ -60,11 +60,13 @@ Keys Book 3 introduces:
 | Key | Written by | Shape | Trim policy |
 |---|---|---|---|
 | `reviews-{slug}` | 19 | `{seen:[{id,rating,ts}], lastRun}` | Last 500 review ids |
-| `ranks-{slug}` | 20 | `{lastWeek:{ "{kw}|{city}|{type}": position }}` | Overwritten weekly |
 | `ads-{accountId}` | 21 | `{days:[{date,cost,conversions,clicks,disapproved}]}` | Last 30 days |
 | `apollo-cursor` | 24 | `{lastMessageTs}` | Single value |
 | `gbp-archive-{slug}` | 18 | `{angles:[{date,angle,hash}]}` | Last 12 posts |
 | `leads-{msgId}` | 23 | `{claimed:bool, postedAt, escalations:n}` | Deleted on claim |
+
+> Bot 20 deliberately keeps **no** state key. Its "previous position" is read back out of
+> `tblRanks` itself, so the report and the alert can never disagree about what last week was.
 
 **Concurrency:** the KV store is read-modify-write. Every flow that touches it sets
 `Concurrency Control = 1` on its Apply-to-each. Two clients updating two different keys is fine;
