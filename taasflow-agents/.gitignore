@@ -1,0 +1,10 @@
+# Runtime output. The bot regenerates all of it; none of it belongs in review.
+out/*
+!out/.gitkeep
+outbox/*
+!outbox/.gitkeep
+
+# Staleness memory. Machine-local and rewritten every run — sharing it across
+# machines would make one host's snapshot overwrite another's.
+state/*
+!state/.gitkeep

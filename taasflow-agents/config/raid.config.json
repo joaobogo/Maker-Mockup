@@ -1,0 +1,60 @@
+{
+  "_comment": "Tunables for Bot 3 (Weekly RAID Review). Stage 1 reads this; nothing here is decided by the model.",
+
+  "owners": ["Fabiana", "Kaio", "John"],
+  "lead": "John",
+
+  "owner_aliases": {
+    "fabiana": "Fabiana",
+    "fabi": "Fabiana",
+    "f. souza": "Fabiana",
+    "kaio": "Kaio",
+    "kaio r": "Kaio",
+    "john": "John",
+    "jp": "John"
+  },
+
+  "open_statuses": ["Open", "In Progress", "Blocked", "Not Started", "Monitoring", "Waiting"],
+  "closed_statuses": ["Done", "Closed", "Resolved", "Accepted", "Cancelled", "Canceled", "Mitigated", "Won", "Lost"],
+
+  "crm_tab": "CRM",
+  "risk_tab": "Risks",
+
+  "stale_days": 7,
+  "untouched_days": 14,
+  "duplicate_threshold": 0.6,
+
+  "severity_base": {
+    "UNOWNED": 3,
+    "OVERDUE": 3,
+    "CONTRADICTION": 3,
+    "STALE": 2,
+    "CRM_OVERDUE": 2,
+    "UNDATED": 1,
+    "DUPLICATE": 1
+  },
+
+  "_not_duplicates_comment": "Pairs the fuzzy matcher keeps flagging that a human has already ruled are genuinely different. Add here rather than loosening the threshold for everyone.",
+  "not_duplicates": [
+    ["A-020", "A-021"]
+  ],
+
+  "max_dm_items": 5,
+  "max_top_concerns": 5,
+
+  "teams": {
+    "team_id": "${TEAMS_TEAM_ID}",
+    "channel_id": "${TEAMS_CHANNEL_ID}",
+    "dm_targets": {
+      "Fabiana": "${UPN_FABIANA}",
+      "Kaio": "${UPN_KAIO}",
+      "John": "${UPN_JOHN}"
+    }
+  },
+
+  "workbook": {
+    "drive_id": "${RAID_DRIVE_ID}",
+    "item_id": "${RAID_ITEM_ID}",
+    "tabs": ["Risks", "Assumptions", "Issues", "Dependencies", "Actions", "CRM"]
+  }
+}
