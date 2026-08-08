@@ -1,0 +1,374 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_sharepointonline": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_sharepointonline"
+        }
+      },
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_teams"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "taas_SiteUrl": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_SiteUrl"
+          },
+          "description": "TaaSFlow-Agents SharePoint site URL",
+          "defaultValue": ""
+        },
+        "taas_JohnUpn": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_JohnUpn"
+          },
+          "description": "John's UPN for Teams DMs",
+          "defaultValue": ""
+        }
+      },
+      "triggers": {
+        "manual": {
+          "type": "Request",
+          "kind": "Button",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "Domain": {
+                  "title": "Domain",
+                  "type": "string",
+                  "x-ms-dynamically-added": true
+                },
+                "Type": {
+                  "title": "Type",
+                  "type": "string",
+                  "x-ms-dynamically-added": true
+                }
+              },
+              "required": [
+                "Domain",
+                "Type"
+              ]
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "484493e3-4ba1-598a-ad1e-2f144995ebc1"
+          }
+        }
+      },
+      "actions": {
+        "Try": {
+          "type": "Scope",
+          "actions": {
+            "StateKey": {
+              "type": "Compose",
+              "inputs": "dns-@{triggerBody()?['text']}-@{triggerBody()?['text_1']}",
+              "metadata": {
+                "operationMetadataId": "ac4c40c7-726e-5143-8d7f-0cf082bcb7e3"
+              }
+            },
+            "Get_drift": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "GetItems",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentState",
+                  "$filter": "Title eq '@{outputs('StateKey')}-drift'",
+                  "$top": 1
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "ef4bb275-52fc-5c5a-acb5-5b995dc26a0c"
+              },
+              "runAfter": {
+                "StateKey": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Get_baseline": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "GetItems",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentState",
+                  "$filter": "Title eq '@{outputs('StateKey')}'",
+                  "$top": 1
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "38a668bf-1844-51ae-92ba-5efccf1cd3a9"
+              },
+              "runAfter": {
+                "Get_drift": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "If_drift_found": {
+              "type": "If",
+              "expression": {
+                "greater": [
+                  "@length(body('Get_drift')?['value'])",
+                  0
+                ]
+              },
+              "actions": {
+                "Accept_baseline": {
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_sharepointonline",
+                      "operationId": "PatchItem",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                    },
+                    "parameters": {
+                      "dataset": "@parameters('taas_SiteUrl')",
+                      "table": "AgentState",
+                      "id": "@{first(body('Get_baseline')?['value'])?['ID']}",
+                      "item": {
+                        "Title": "@{outputs('StateKey')}",
+                        "Value": "@{first(body('Get_drift')?['value'])?['Value']}"
+                      }
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  },
+                  "metadata": {
+                    "operationMetadataId": "a8fabadd-b338-59c6-aa45-fc805de88c66"
+                  }
+                },
+                "Clear_drift": {
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_sharepointonline",
+                      "operationId": "PatchItem",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                    },
+                    "parameters": {
+                      "dataset": "@parameters('taas_SiteUrl')",
+                      "table": "AgentState",
+                      "id": "@{first(body('Get_drift')?['value'])?['ID']}",
+                      "item": {
+                        "Title": "@{outputs('StateKey')}-drift",
+                        "Value": ""
+                      }
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  },
+                  "metadata": {
+                    "operationMetadataId": "033e83f4-0c00-57db-881f-4b86a6fabdc4"
+                  },
+                  "runAfter": {
+                    "Accept_baseline": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Confirm": {
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_teams",
+                      "operationId": "PostMessageToConversation",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                    },
+                    "parameters": {
+                      "poster": "Flow bot",
+                      "location": "Chat with Flow bot",
+                      "body/recipient": "@parameters('taas_JohnUpn')",
+                      "body/messageBody": "@{concat('baseline accepted for ', triggerBody()?['text'], ' ', triggerBody()?['text_1'])}"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  },
+                  "metadata": {
+                    "operationMetadataId": "15c7e5ce-6eb7-5369-a73f-13c6ff5278e2"
+                  },
+                  "runAfter": {
+                    "Clear_drift": [
+                      "Succeeded"
+                    ]
+                  }
+                }
+              },
+              "metadata": {
+                "operationMetadataId": "8ffd5351-eb7b-54fd-a7de-ba066c750330"
+              },
+              "else": {
+                "actions": {
+                  "No_drift": {
+                    "type": "OpenApiConnection",
+                    "inputs": {
+                      "host": {
+                        "connectionName": "shared_teams",
+                        "operationId": "PostMessageToConversation",
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                      },
+                      "parameters": {
+                        "poster": "Flow bot",
+                        "location": "Chat with Flow bot",
+                        "body/recipient": "@parameters('taas_JohnUpn')",
+                        "body/messageBody": "@{concat('no drift recorded for ', triggerBody()?['text'], ' ', triggerBody()?['text_1'], ' \u2014 nothing to accept')}"
+                      },
+                      "authentication": "@parameters('$authentication')"
+                    },
+                    "metadata": {
+                      "operationMetadataId": "263b43c2-7d23-5820-881e-a4fe087f832e"
+                    }
+                  }
+                }
+              },
+              "runAfter": {
+                "Get_baseline": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Log_ok": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PostItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentLog",
+                  "item": {
+                    "Title": "BOT-06b",
+                    "RunAt": "@{utcNow()}",
+                    "Status": "ok",
+                    "Summary": "@{concat('accept ', outputs('StateKey'))}"
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "9ddad1c2-5acd-5fe7-8dd1-07454c6627de"
+              },
+              "runAfter": {
+                "If_drift_found": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "21cf1aee-d20c-56c5-8a88-3762d62fd7ad"
+          }
+        },
+        "Catch": {
+          "type": "Scope",
+          "actions": {
+            "Notify_failure": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Chat with Flow bot",
+                  "body/recipient": "@parameters('taas_JohnUpn')",
+                  "body/messageBody": "@{concat('\u26a0\ufe0f ', 'BOT-06b Accept DNS Baseline', ' failed\n', string(result('Try')[0]?['error']?['message']))}"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "bc5f8720-1fe1-5b05-aa54-67e6b0d3a61e"
+              }
+            },
+            "Log_failure": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PostItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentLog",
+                  "item": {
+                    "Title": "BOT-06b",
+                    "RunAt": "@{utcNow()}",
+                    "Status": "failed",
+                    "Summary": "@{substring(string(result('Try')), 0, min(3000, length(string(result('Try')))))}"
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "d2cbfc55-55a1-5732-8039-f70362fa8b32"
+              },
+              "runAfter": {
+                "Notify_failure": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "f7dff711-3f0e-535e-9d70-d7649d736a63"
+          },
+          "runAfter": {
+            "Try": [
+              "Failed",
+              "TimedOut"
+            ]
+          }
+        },
+        "Terminate_failed": {
+          "type": "Terminate",
+          "inputs": {
+            "runStatus": "Failed"
+          },
+          "metadata": {
+            "operationMetadataId": "162b440a-396f-57e6-b8c8-3c67d7932ec5"
+          },
+          "runAfter": {
+            "Catch": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}

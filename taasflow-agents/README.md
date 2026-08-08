@@ -1,0 +1,229 @@
+# TaaSFlow Agents — Part 1
+
+Foundation plus the Core Six, from *TaaSFlow PA Build Book, Part 1 of 2*.
+
+Bots 1–6 of the 25-agent fleet, as Power Automate flows: RAID Updater,
+Command Center Brief, Weekly RAID Review, CRM Follow-Up, RAID ⇄ Attio Sync,
+DNS Sentinel.
+
+```
+taasflow-agents/
+├── rubrics/        the prompts — upload to SharePoint /Rubrics
+├── docs/           click-by-click build guides, one per bot
+└── solution/       importable Power Automate solution package
+    ├── build.py    generates src/ and dist/*.zip
+    ├── lint.py     static checks over the generated definitions
+    ├── src/        unpacked solution (diffable in git)
+    └── dist/       TaaSFlowAgents_1_0_0_0.zip  ← import this
+```
+
+---
+
+## Read this before you import
+
+**The zip is an accelerator, not a finished install.** It gives you the
+skeleton of all seven flows — triggers on the right schedules in the right
+timezone, Try/Catch/Terminate wiring, the Claude HTTP calls with their
+timeouts and retry policies, every expression, every Parse JSON schema,
+concurrency-1 on every write loop. That is the tedious 80%, and it is
+correct.
+
+What it cannot contain:
+
+- **Tenant-specific ids.** Your OneDrive drive id, your team and channel
+  ids, the `CRM-Followups` folder id. These are marked `REPLACE_*` and
+  `lint.py` lists every one of them.
+- **Verified connector parameter names.** The operation ids and parameters
+  in `build.py` are the standard ones, but Microsoft revises connector
+  swaggers without notice. If an action opens in the designer with an empty
+  or complaining field, re-pick the value from the dropdown — that rewrites
+  the parameter correctly and everything around it survives.
+
+`docs/` is the fallback and the reference. If a generated action will not
+behave, delete it and build that one action by hand from the bot's doc. The
+docs are the authority; the zip is a head start.
+
+---
+
+## Order of work
+
+**1 · Foundation** — [`docs/00-foundation.md`](docs/00-foundation.md), about
+half a day. Solution, connections, SharePoint lists, environment variables,
+Excel named tables. Everything below assumes it is done.
+
+The environment variables in F2.6 must exist **before** you import. An
+import that cannot resolve a parameter reference lands the flow in a broken
+state you then have to repair action by action.
+
+**2 · Import** — see below.
+
+**3 · Turn flows on one at a time**, in this order:
+
+| Order | Bot | Why here |
+|---|---|---|
+| 1 | **BOT-06 DNS Sentinel** + 06b | No model call, no Excel, no state to corrupt. Proves SharePoint state and the Teams alert path. Pays for itself the first time it fires. |
+| 2 | **BOT-02 Command Center Brief** | Simplest yellow bot: read six sources, one call, one post, zero writes. Proves the F3 Claude pattern. |
+| 3 | **BOT-03 Weekly RAID Review** | Deterministic filters plus one call. Read-mostly. |
+| 4 | **BOT-01 RAID Updater** | The flagship, and the first one that writes to the workbook. |
+| 5 | **BOT-04 CRM Follow-Up** | Needs `voice.txt` filled in first. |
+| 6 | **BOT-05 RAID ⇄ Attio Sync** | Week 2. Two-way writes; run it against a copy of the workbook for three nights. |
+
+Every flow imports **off** (`StateCode 0`). That is deliberate — turning on
+all seven at once means seven simultaneous first runs against unverified
+placeholders.
+
+---
+
+## Importing the solution
+
+1. Confirm the environment variables from F2.6 exist in the `TaaSFlow
+   Agents` solution.
+2. `make.powerautomate.com` → **Solutions** → **Import solution** →
+   `solution/dist/TaaSFlowAgents_1_0_0_0.zip`.
+3. Bind each connection when prompted. They should all already exist from F1.2.
+4. Open each flow and clear its placeholders:
+
+   ```
+   cd solution && python3 lint.py     # lists every REPLACE_ by flow
+   ```
+
+   | Placeholder | What it is |
+   |---|---|
+   | `REPLACE_DRIVE_ID` | OneDrive/SharePoint drive holding the RAID workbook — re-pick the file in any Excel action and it fills in |
+   | `REPLACE_TEAM_ID` / `REPLACE_CHANNEL_ID` | your team channel for Bot 1 ingestion and Bot 3's report |
+   | `REPLACE_CRM_FOLLOWUPS_FOLDER_ID` | the Outlook folder id, per [`docs/04`](docs/04-crm-followup.md#setup) |
+   | `REPLACE_fabiana@…`, `REPLACE_kaio@…` | real UPNs in Bot 3's `OwnerMap` and Bot 4's digest |
+   | `REPLACE_SLACK_BOT_TOKEN` | Slack bot token in Bot 6, or delete the `Alert_slack` action |
+
+5. Upload `rubrics/*.txt` to the SharePoint `Rubrics` library.
+6. Turn on Bot 6. Watch one run. Then the next bot.
+
+### Rebuilding
+
+```bash
+cd solution
+python3 build.py && python3 lint.py
+```
+
+GUIDs are derived deterministically from flow names, so rebuilding produces
+the same solution and git diffs stay readable. Re-importing a rebuilt zip
+updates the flows you already have rather than orphaning them — but it also
+**overwrites designer edits**, so once you start editing in the designer,
+export from Power Automate rather than rebuilding here.
+
+---
+
+## What each piece is
+
+### `rubrics/`
+
+One file per bot. Editing a bot's behaviour means editing a text file and
+saving it to SharePoint — no flow surgery, no re-import, no downtime. The
+flows read them at runtime.
+
+| File | Bot |
+|---|---|
+| `raid-updater.txt` | 1 — extraction, dedupe, owner and date resolution |
+| `command-center.txt` | 2 — the briefing skeleton and what leads it |
+| `raid-review.txt` | 3 — consequence ranking, report and per-owner DMs |
+| `crm-followup.txt` | 4 — when to write, when to skip, what a draft contains |
+| `voice.txt` | 4 — house style |
+| `raid-attio-sync.txt` | 5 — matching, creating, and when to ask instead |
+
+> **These are drafts written from the build book's specs, not the original
+> SKILL text.** They are specific and complete enough to run, and the
+> failure modes each bot actually has are written into them. If you have the
+> six instruction docs the build book refers to, replace these with that
+> text — the flows do not care which is in the file.
+>
+> **`voice.txt` ships deliberately incomplete.** It needs 10 of Fabiana's
+> real sent emails pasted in before Bot 4 goes live. Ten real samples beat
+> any amount of rule-writing, and without them every draft reads like a
+> template — the one outcome that makes Bot 4 worse than nothing.
+
+### `docs/`
+
+Per-bot build guides: exact action names, every parameter, every expression,
+the settings that matter (pagination, concurrency, retry policy, timeouts),
+and the failure modes with their fixes.
+
+[00 Foundation](docs/00-foundation.md) ·
+[01 RAID Updater](docs/01-raid-updater.md) ·
+[02 Command Center Brief](docs/02-command-center-brief.md) ·
+[03 Weekly RAID Review](docs/03-weekly-raid-review.md) ·
+[04 CRM Follow-Up](docs/04-crm-followup.md) ·
+[05 RAID ⇄ Attio Sync](docs/05-raid-attio-sync.md) ·
+[06 DNS Sentinel](docs/06-dns-sentinel.md)
+
+### `solution/`
+
+`build.py` is the source of truth for the flow definitions — the JSON in
+`src/` is generated, so fix things in `build.py` and rebuild rather than
+editing JSON by hand.
+
+`lint.py` catches what survives a successful import and only shows up as a
+red run three days later: `runAfter` pointing at a non-sibling, `body('X')`
+naming an action that does not exist, `variables('X')` with no
+`InitializeVariable`, duplicate metadata ids. It does not validate connector
+operation ids — only Power Automate can, at import time.
+
+---
+
+## Included in the package
+
+| Flow | Trigger |
+|---|---|
+| BOT-01 RAID Updater | every 2h, 08–18, Mon–Fri |
+| BOT-02 Command Center Brief | 07:30 Mon–Fri |
+| BOT-03 Weekly RAID Review | Monday 08:00 |
+| BOT-04 CRM Follow-Up | 08:30 Mon–Fri |
+| BOT-05 RAID ⇄ Attio Sync | daily 23:00 |
+| BOT-06 DNS Sentinel | every 30 min |
+| BOT-06b Accept DNS Baseline | manual (mobile app button) |
+
+All Brasilia time, set in the trigger. No UTC arithmetic anywhere.
+
+**Not in the package**, specced in the docs, build in the designer:
+
+- **BOT-01b Commit** — the `commit 1,3` reply handler. Its trigger depends
+  on how your Flow bot thread is set up, which is a choice the zip cannot
+  make for you. [Spec](docs/01-raid-updater.md#bot-01b--commit).
+- **BOT-05b Commit** — a copy of 01b pointed at `attio-sync-ask-queue`.
+- **BOT-02m Brief (on demand)** — copy BOT-02, swap the trigger for
+  *Manually trigger a flow*. Gives you the mobile button.
+
+---
+
+## Design rules these flows keep
+
+**Bot 2 never writes.** No Excel write, no send-mail, no Attio POST. The
+brief is trusted exactly as far as it is inert; the moment it can act,
+reading it means auditing it. If you want it to do something, that is a
+different bot with its own name in the AgentLog.
+
+**Bot 4 cannot send.** Not disabled, not conditioned — there is no send
+action in the flow. Drafts are created with `POST /me/messages`, which
+creates a message in Drafts and sends nothing. Re-check this after every
+edit: the Outlook connector's *Reply to email* action sends immediately and
+sits right next to the actions you do want.
+
+**Cursors advance only on success.** A failed run that moves the cursor
+loses that window of communication permanently, and nobody notices until a
+commitment goes missing.
+
+**Baselines are accepted, never inferred.** Bot 6 writes drift to a separate
+key and keeps alerting until you tap Accept. Drift silently becoming the new
+baseline is how monitoring systems lie to you. The cost is a repeating alarm
+until you deal with it, which is the point.
+
+**Deletions never propagate.** Bot 5 syncs both directions but deletes in
+neither. A task missing from a filtered API response and a task that was
+deleted are indistinguishable, so nothing is deleted on either side.
+
+**Every run logs.** One AgentLog row on both the success and failure paths.
+When something goes wrong three weeks from now, that list is the only record
+of what happened.
+
+---
+
+Part 2 of the build book covers flows 7–25.
