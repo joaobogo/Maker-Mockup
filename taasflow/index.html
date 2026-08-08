@@ -3,406 +3,623 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TaaSFlow · Book 2 Build Console</title>
+<title>TaaSFlow Book 2 — Build Console</title>
+</head>
+<body>
 <style>
+/* ── tokens ─────────────────────────────────────────────────────────────
+   Continues the Build Book's own identity: gold section rules, uppercase
+   labels. Neutrals are warm-biased toward that gold rather than pure grey.
+   Monospace carries the labels — the subject's vernacular is flow names,
+   state keys and expressions, so the data face does the structural work. */
 :root{
-  --bg:#fff; --fg:#1a2126; --muted:#5c6b75; --faint:#7c8a94;
-  --rule:#e2e6e9; --rule2:#eceff1; --gold:#a07830; --panel:#f4f6f7;
-  --green:#2e7d54; --amber:#b07818; --warnbg:#fbf5ea; --okbg:#eef7f2;
+  --ground:#fdfcfa;
+  --surface:#f6f3ed;
+  --sunk:#efeae1;
+  --ink:#1c2024;
+  --muted:#6c7076;
+  --faint:#8d9198;
+  --rule:#e4dfd5;
+  --hair:#efebe3;
+  --gold:#9a7128;
+  --gold-soft:#f5ecd9;
+  --green:#2b7350;
+  --green-soft:#e6f2ea;
+  --amber:#9d6a12;
+  --amber-soft:#faf0dc;
+  --shadow:0 1px 2px rgba(28,32,36,.05);
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --bg:#12171a; --fg:#e6ebee; --muted:#9aa8b1; --faint:#7c8a94;
-    --rule:#283136; --rule2:#1e262a; --gold:#d0a252; --panel:#1a2126;
-    --green:#63c193; --amber:#d9a441; --warnbg:#241d10; --okbg:#122019;
+    --ground:#141719;
+    --surface:#1b1f22;
+    --sunk:#22272a;
+    --ink:#e9e6e0;
+    --muted:#9ba0a6;
+    --faint:#7a8087;
+    --rule:#2c3236;
+    --hair:#242a2e;
+    --gold:#cfa257;
+    --gold-soft:#2a2418;
+    --green:#6cc39a;
+    --green-soft:#16241d;
+    --amber:#d5a04a;
+    --amber-soft:#272016;
+    --shadow:0 1px 2px rgba(0,0,0,.3);
   }
 }
 :root[data-theme="dark"]{
-  --bg:#12171a; --fg:#e6ebee; --muted:#9aa8b1; --faint:#7c8a94;
-  --rule:#283136; --rule2:#1e262a; --gold:#d0a252; --panel:#1a2126;
-  --green:#63c193; --amber:#d9a441; --warnbg:#241d10; --okbg:#122019;
+  --ground:#141719;
+  --surface:#1b1f22;
+  --sunk:#22272a;
+  --ink:#e9e6e0;
+  --muted:#9ba0a6;
+  --faint:#7a8087;
+  --rule:#2c3236;
+  --hair:#242a2e;
+  --gold:#cfa257;
+  --gold-soft:#2a2418;
+  --green:#6cc39a;
+  --green-soft:#16241d;
+  --amber:#d5a04a;
+  --amber-soft:#272016;
+  --shadow:0 1px 2px rgba(0,0,0,.3);
 }
+
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);
-  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
-.wrap{max-width:880px;margin:0 auto;padding:36px 22px 90px}
-.kicker{font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:var(--faint);margin:0 0 4px}
-h1{font-size:25px;margin:0 0 4px;letter-spacing:-.2px}
-.sub{color:var(--muted);font-size:13.5px;margin:0 0 26px}
-h2{font-size:13px;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);
-  margin:38px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
-p{margin:0 0 10px}
-code{font:12.3px ui-monospace,Menlo,Consolas,monospace;background:var(--panel);
-  padding:1px 5px;border-radius:4px}
-a{color:inherit}
 
-/* progress */
-.meter{display:flex;align-items:center;gap:12px;margin:0 0 6px}
-.bar{flex:1;height:8px;background:var(--panel);border-radius:99px;overflow:hidden;
-  border:1px solid var(--rule)}
-.bar>i{display:block;height:100%;width:0;background:var(--gold);
-  transition:width .35s cubic-bezier(.4,0,.2,1)}
-.meter b{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);
-  min-width:8ch;text-align:right}
+body{
+  margin:0;
+  background:var(--ground);
+  color:var(--ink);
+  font:15px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
 
-/* cards */
-.bot{border:1px solid var(--rule);border-radius:8px;margin:0 0 12px;background:var(--bg);
-  overflow:hidden}
-.bot.done{border-color:color-mix(in srgb,var(--green) 45%,var(--rule))}
-.head{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;
-  user-select:none}
-.head:hover{background:var(--panel)}
-.num{font:11px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.5px;
-  color:var(--faint);background:var(--panel);border:1px solid var(--rule);
-  border-radius:4px;padding:4px 6px;flex:none}
-.name{font-weight:600;font-size:14.5px;flex:1;min-width:0}
-.tag{font-size:10.5px;letter-spacing:.8px;text-transform:uppercase;font-weight:600;
-  padding:3px 7px;border-radius:99px;flex:none;white-space:nowrap}
-.t-pa{color:var(--green);background:var(--okbg)}
-.t-ai{color:var(--amber);background:var(--warnbg)}
-.wave{font-size:11px;color:var(--faint);flex:none;white-space:nowrap}
-.count{font:11.5px ui-monospace,Menlo,Consolas,monospace;color:var(--faint);flex:none}
-.body{display:none;padding:2px 14px 14px;border-top:1px solid var(--rule2)}
-.bot.open .body{display:block}
-.meta{font-size:12.5px;color:var(--muted);margin:10px 0 12px}
-.meta span{margin-right:14px;white-space:nowrap}
+.wrap{max-width:860px;margin:0 auto;padding:40px 22px 96px;
+  display:flex;flex-direction:column;gap:0}
 
-/* checklist */
-ul.ck{list-style:none;margin:0;padding:0}
-ul.ck li{display:flex;gap:9px;align-items:flex-start;padding:5px 0;
-  border-bottom:1px solid var(--rule2);font-size:13.5px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+
+/* ── masthead ──────────────────────────────────────────────────────── */
+.eyebrow{font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin:0 0 10px}
+h1{font-size:27px;line-height:1.2;letter-spacing:-.02em;margin:0 0 6px;
+  text-wrap:balance;font-weight:640}
+.lede{color:var(--muted);font-size:14px;margin:0;max-width:62ch}
+
+/* ── progress ──────────────────────────────────────────────────────── */
+.status{margin:26px 0 0;padding:16px 18px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:10px;box-shadow:var(--shadow);
+  display:flex;flex-direction:column;gap:11px}
+.track{height:6px;background:var(--sunk);border-radius:99px;overflow:hidden}
+.track>i{display:block;height:100%;width:0;background:var(--gold);border-radius:99px;
+  transition:width .4s cubic-bezier(.4,0,.2,1)}
+.statusrow{display:flex;align-items:baseline;justify-content:space-between;gap:14px}
+.next{font-size:14px;color:var(--ink);font-weight:560;min-width:0}
+.next em{font-style:normal;color:var(--muted);font-weight:400}
+.tally{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;
+  white-space:nowrap;flex:none}
+
+/* ── sections ──────────────────────────────────────────────────────── */
+section{margin:38px 0 0;display:flex;flex-direction:column;gap:10px}
+.shead{display:flex;align-items:baseline;gap:10px;
+  padding-bottom:7px;border-bottom:1px solid var(--rule)}
+.shead h2{font:12px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--gold);margin:0;font-weight:600}
+.shead .when{font-size:12px;color:var(--faint);margin-left:auto;white-space:nowrap;flex:none}
+.snote{font-size:13.5px;color:var(--muted);margin:0;max-width:64ch}
+
+/* ── callouts ──────────────────────────────────────────────────────── */
+.callout{border-left:2px solid var(--gold);background:var(--gold-soft);
+  padding:12px 15px;border-radius:0 8px 8px 0;font-size:13.5px;color:var(--ink)}
+.callout strong{font-weight:620}
+
+/* ── checklist ─────────────────────────────────────────────────────── */
+ul.ck{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+ul.ck li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;
+  border-bottom:1px solid var(--hair);font-size:13.5px;line-height:1.5}
 ul.ck li:last-child{border-bottom:0}
-ul.ck input{margin:4px 0 0;flex:none;accent-color:var(--gold);width:15px;height:15px}
-ul.ck label{cursor:pointer}
-ul.ck li.on label{color:var(--muted);text-decoration:line-through}
+ul.ck input{margin:3px 0 0;flex:none;width:15px;height:15px;accent-color:var(--gold);
+  cursor:pointer}
+ul.ck input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+ul.ck label{cursor:pointer;min-width:0}
+ul.ck li.on label{color:var(--faint);text-decoration:line-through;
+  text-decoration-color:var(--rule)}
+ul.ck code{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  background:var(--sunk);padding:1px 5px;border-radius:4px;color:var(--ink)}
 
-.note{border-left:3px solid var(--green);background:var(--okbg);border-radius:6px;
-  padding:12px 14px;margin:0 0 14px;font-size:13.5px}
-.warn{border-left:3px solid var(--amber);background:var(--warnbg);border-radius:6px;
-  padding:12px 14px;margin:0 0 14px;font-size:13.5px}
+.panel{background:var(--surface);border:1px solid var(--rule);border-radius:10px;
+  padding:6px 16px;box-shadow:var(--shadow)}
 
-table{width:100%;border-collapse:collapse;margin:0 0 14px;font-size:13.5px}
-th{text-align:left;font-size:11px;letter-spacing:1px;text-transform:uppercase;
-  color:var(--faint);padding:7px 9px;border-bottom:1px solid var(--rule)}
-td{padding:7px 9px;border-bottom:1px solid var(--rule2);vertical-align:top}
-td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+/* ── bot cards ─────────────────────────────────────────────────────── */
+.bot{border:1px solid var(--rule);border-left:2px solid var(--rule);
+  border-radius:8px;background:var(--surface);overflow:hidden;
+  box-shadow:var(--shadow);transition:border-color .2s}
+.bot.done{border-left-color:var(--green)}
+.bot.open{border-left-color:var(--gold)}
 
-.tools{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 0}
-button{font:inherit;font-size:13px;padding:7px 13px;border-radius:6px;
-  border:1px solid var(--rule);background:var(--bg);color:var(--fg);cursor:pointer}
-button:hover{background:var(--panel)}
-footer{margin:44px 0 0;padding-top:14px;border-top:1px solid var(--rule);
-  font-size:12.5px;color:var(--faint)}
+.head{display:flex;align-items:center;gap:11px;padding:12px 15px;
+  cursor:pointer;user-select:none;width:100%;background:none;border:0;
+  color:inherit;font:inherit;text-align:left}
+.head:hover{background:var(--sunk)}
+.head:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+
+.num{font:10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.08em;color:var(--faint);flex:none;
+  border:1px solid var(--rule);border-radius:4px;padding:5px 6px;background:var(--ground)}
+.bot.done .num{color:var(--green);border-color:var(--green)}
+.name{font-weight:590;font-size:14.5px;flex:1;min-width:0;letter-spacing:-.005em}
+.kind{font:10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.09em;text-transform:uppercase;padding:5px 8px;border-radius:99px;
+  flex:none;white-space:nowrap;font-weight:600}
+.k-pa{color:var(--green);background:var(--green-soft)}
+.k-ai{color:var(--amber);background:var(--amber-soft)}
+.tick{font:11.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color:var(--faint);flex:none;font-variant-numeric:tabular-nums;min-width:5ch;
+  text-align:right}
+.bot.done .tick{color:var(--green)}
+.chev{flex:none;color:var(--faint);transition:transform .2s;font-size:11px}
+.bot.open .chev{transform:rotate(90deg)}
+
+.body{display:none;padding:0 15px 14px}
+.bot.open .body{display:block}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px;padding:10px 0 0;
+  border-top:1px solid var(--hair);font-size:12.5px;color:var(--muted)}
+.meta b{font-weight:600;color:var(--ink)}
+.meta code{font:11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  background:var(--sunk);padding:1px 5px;border-radius:4px}
+.gate{font-size:12.5px;color:var(--muted);margin:10px 0 0;padding-top:9px;
+  border-top:1px solid var(--hair)}
+
+/* ── cost table ────────────────────────────────────────────────────── */
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:420px}
+th{text-align:left;font:10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.11em;text-transform:uppercase;color:var(--faint);
+  padding:8px 10px;border-bottom:1px solid var(--rule);font-weight:600}
+td{padding:7px 10px;border-bottom:1px solid var(--hair)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tfoot td{border-bottom:0;border-top:1px solid var(--rule);font-weight:640}
+.bar-cell{width:82px;padding-right:0}
+.minibar{height:5px;background:var(--sunk);border-radius:99px;overflow:hidden}
+.minibar>i{display:block;height:100%;background:var(--gold);border-radius:99px}
+
+/* ── controls ──────────────────────────────────────────────────────── */
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:30px 0 0}
+button.tool{font:inherit;font-size:13px;padding:7px 14px;border-radius:7px;
+  border:1px solid var(--rule);background:var(--surface);color:var(--ink);
+  cursor:pointer;transition:background .15s}
+button.tool:hover{background:var(--sunk)}
+button.tool:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+footer{margin:40px 0 0;padding-top:15px;border-top:1px solid var(--rule);
+  font-size:12.5px;color:var(--faint);line-height:1.65}
+footer code{font:11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  background:var(--sunk);padding:1px 5px;border-radius:4px}
+
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
+}
+@media (max-width:520px){
+  .wrap{padding:28px 16px 72px}
+  h1{font-size:23px}
+  .kind{display:none}
+  .meta{flex-direction:column;gap:4px}
+}
 </style>
-</head>
-<body>
+
 <div class="wrap">
 
-<p class="kicker">TaaSFlow · Power Automate · Book 2 of 3</p>
-<h1>Daily Ops &amp; Client Delivery — build console</h1>
-<p class="sub">Bots 7–17. Progress is stored in this browser only — nothing leaves the page.</p>
+  <p class="eyebrow">TaaSFlow · Power Automate · Book 2 of 3</p>
+  <h1>Daily Ops &amp; Client Delivery</h1>
+  <p class="lede">Eleven bots, built in dependency order. Every checkbox is a
+  real gate from the build specs — progress is stored in this browser only.</p>
 
-<div class="meter">
-  <div class="bar"><i id="bar"></i></div>
-  <b id="pct">0 / 0</b>
-</div>
-<p class="sub" id="phase">Start with the foundation, then Bot 17.</p>
+  <div class="status">
+    <div class="track"><i id="bar"></i></div>
+    <div class="statusrow">
+      <span class="next" id="next">Loading…</span>
+      <span class="tally" id="tally">0 / 0</span>
+    </div>
+  </div>
 
-<h2>Foundation — before any flow</h2>
-<div class="note">
-  Run <code>scripts/Provision-TaaSFlow.ps1</code> first — it creates the lists,
-  uploads the rubrics and seeds AgentState. The items below are the ones it
-  cannot do for you.
-</div>
-<div id="foundation"></div>
+  <section>
+    <div class="shead">
+      <h2>Foundation</h2>
+      <span class="when">before any flow</span>
+    </div>
+    <p class="snote"><code class="mono">Provision-TaaSFlow.ps1</code> creates the
+    lists, uploads the rubrics and seeds AgentState. These are the parts it
+    cannot do for you.</p>
+    <div class="panel"><div id="foundation"></div></div>
+    <div class="callout">
+      The last three are <strong>team habits, not configuration</strong>. Bots 14
+      and 17 have no data source until people actually adopt them. Announce, wait
+      a week, check whether rows appear — then build.
+    </div>
+  </section>
 
-<h2>The fleet</h2>
-<div class="warn">
-  Build in <strong>wave order, not numeric order</strong>. Bot 17 first: weekly,
-  no cursor, no dedupe, one model call, output lands in Drafts. It exercises every
-  piece of shared machinery and none of the hard parts.
-</div>
-<div id="fleet"></div>
+  <section>
+    <div class="shead">
+      <h2>Wave 1</h2>
+      <span class="when">prove the pattern</span>
+    </div>
+    <div class="callout">
+      <strong>Build Bot 17 first, not Bot 7.</strong> Weekly, no cursor, no
+      dedupe, one model call, output lands in Drafts where a mistake is invisible.
+      It exercises every piece of shared machinery and none of the hard parts —
+      everything after it is largely copy-paste.
+    </div>
+    <div id="w1"></div>
+  </section>
 
-<h2>Definition of done</h2>
-<p>A bot is not finished until all four are true. They are in every card.</p>
-<ol>
-  <li>Catch scope tested by deliberately breaking it — rename the rubric file.</li>
-  <li>AgentLog row written on both a success and a failure.</li>
-  <li>Three consecutive days running quietly, before any client-visible surface.</li>
-  <li>Cursor advance sits at the end of TRY, never in FINALLY.</li>
-</ol>
+  <section>
+    <div class="shead">
+      <h2>Wave 2</h2>
+      <span class="when">the daily spine</span>
+    </div>
+    <div id="w2"></div>
+  </section>
 
-<h2>Cost expectation</h2>
-<div class="scroll">
-<table>
-  <thead><tr><th>Bot</th><th>Model</th><th>Runs</th><th class="n">$/mo</th></tr></thead>
-  <tbody id="costs"></tbody>
-  <tfoot><tr><td colspan="3"><strong>Book 2 total</strong></td>
-    <td class="n"><strong>≈ $70</strong></td></tr></tfoot>
-</table>
-</div>
-<p class="sub">Dominated by the two opus bots. To reduce: move Bot 11 to sonnet
-first — tightest rubric, most prescribed structure, least synthesis to do. Leave
-Bot 13 on opus. Every number is a guess until <code>AgentLog</code> has two weeks
-of real data.</p>
+  <section>
+    <div class="shead">
+      <h2>Wave 3</h2>
+      <span class="when">the meeting loop</span>
+    </div>
+    <div id="w3"></div>
+  </section>
 
-<div class="tools">
-  <button id="expand">Expand all</button>
-  <button id="collapse">Collapse all</button>
-  <button id="reset">Reset progress</button>
-</div>
+  <section>
+    <div class="shead">
+      <h2>Wave 4</h2>
+      <span class="when">the deliverables</span>
+    </div>
+    <div id="w4"></div>
+  </section>
 
-<footer>
-  Specs in <code>flows/</code> · rubrics in <code>rubrics/</code> ·
-  foundation in <code>shared/</code>. Continue to Book 3: Marketing, Growth
-  &amp; Knowledge (Bots 18–25).
-</footer>
+  <section>
+    <div class="shead">
+      <h2>Running cost</h2>
+      <span class="when">estimate</span>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Bot</th><th>Model</th><th>Cadence</th><th class="n">$/mo</th><th class="bar-cell"></th></tr>
+        </thead>
+        <tbody id="costs"></tbody>
+        <tfoot>
+          <tr><td colspan="3">Book 2 total</td><td class="n">≈ $70</td><td></td></tr>
+        </tfoot>
+      </table>
+    </div>
+    <p class="snote">Dominated by the two opus bots. To bring it down, move
+    <b>Bot 11</b> to sonnet first — tightest rubric, most prescribed structure,
+    least synthesis to do. Leave Bot 13 on opus. Every number here is a guess
+    until <code class="mono">AgentLog</code> has two weeks of real data.</p>
+  </section>
+
+  <div class="tools">
+    <button class="tool" id="expand">Expand all</button>
+    <button class="tool" id="collapse">Collapse all</button>
+    <button class="tool" id="reset">Reset progress</button>
+  </div>
+
+  <footer>
+    Specs in <code>flows/</code> · rubrics in <code>rubrics/</code> ·
+    foundation in <code>shared/</code>.<br>
+    Continue to Book 3 — Marketing, Growth &amp; Knowledge (Bots 18–25).
+  </footer>
 
 </div>
 
 <script>
+"use strict";
+
 const FOUNDATION = [
-  ["f1","Solution created — every flow built inside it"],
-  ["f2","Key Vault secret <code>anthropic-api-key</code>"],
-  ["f3","Teams <code>#bot-alerts</code> channel + id in AgentState"],
-  ["f4","<code>Clients</code> list populated — Domains, Owner, TeamsChannelId, Reports"],
-  ["f5","Excel workbook: tblWorkplan / tblWeeklyRAID / tblCRM"],
-  ["f6","Seven Outlook colour categories created"],
-  ["f7","Outlook mail folder <code>Chases</code> (Bots 10, 14, 17)"],
-  ["f8","<code>our-access-emails</code> set to three real addresses"],
-  ["f9","Habit announced: awaiting-approval, Owner = who we wait <em>on</em>"],
-  ["f10","Habit announced: update <code>ClientAccess</code> when access changes"],
-  ["f11","<code>ClientAccess</code> backfilled for existing clients (~20 min, be honest)"]
+  "Solution created — every flow built <em>inside</em> it",
+  "Key Vault secret <code>anthropic-api-key</code>",
+  "Teams <code>#bot-alerts</code> channel, id in AgentState",
+  "<code>Clients</code> list populated — Domains, Owner, TeamsChannelId, Reports",
+  "Excel workbook: tblWorkplan / tblWeeklyRAID / tblCRM",
+  "Seven Outlook colour categories created by hand",
+  "Outlook mail folder <code>Chases</code> — Bots 10, 14 and 17 all write there",
+  "<code>our-access-emails</code> set to three real addresses",
+  "<code>ClientAccess</code> backfilled for existing clients — honestly",
+  "Habit announced: awaiting-approval, Owner = who we wait <em>on</em>",
+  "Habit announced: update <code>ClientAccess</code> when access changes"
 ];
 
-const DONE = [
-  "Catch tested by breaking it on purpose",
-  "AgentLog row on success and on failure",
+// Appended to every bot — the four-part definition of done from the specs.
+const GATES = [
+  "Catch tested by breaking it on purpose (rename the rubric file)",
+  "AgentLog row written on a success <em>and</em> on a failure",
   "Three quiet days before any client-visible surface"
 ];
 
 const BOTS = [
-  {id:"b17",n:"17",name:"Access Auditor",tag:"ai",wave:"Wave 1",
+  {w:1,n:"17",name:"Access Auditor",kind:"ai",
    trig:"Wed 09:00 weekly",model:"sonnet",rub:"access-chase.txt",
-   steps:["ClientAccess backfilled and honest",
-     "Gaps filter uses <code>?['AccessStatus']?['Value']</code> — not the raw object",
-     "One batched Claude call for all gaps (grouping is the point)",
-     "One draft per client, bullets have exact click paths",
+   steps:[
+     "<code>ClientAccess</code> backfilled and honest",
+     "Gap filter reads <code>?['AccessStatus']?['Value']</code>, not the raw Choice object",
+     "One batched Claude call for all gaps — the grouping <em>is</em> the bot",
+     "One draft per client; every bullet has an exact click path",
      "Drafts moved to the Chases folder",
-     "Teams digest lists every client, including ⚠️ no-draft ones"]},
+     "Teams digest lists every client, including the ⚠️ no-draft ones"
+   ]},
 
-  {id:"b15",n:"15",name:"Workload Radar",tag:"pa",wave:"Wave 1",
-   trig:"Mon 08:15",model:"sonnet (thin)",rub:"workload.txt",
-   steps:["All arithmetic deterministic — model never counts",
-     "Table composed in PA, posted above the callouts",
-     "Payload is counts + nearest deadlines only, no raw rows",
-     "Balanced week renders as exactly one line",
-     "Owners with zero items still appear"]},
+  {w:1,n:"15",name:"Workload Radar",kind:"pa",
+   trig:"Mon 08:15",model:"sonnet, thin",rub:"workload.txt",
+   steps:[
+     "All arithmetic deterministic — the model never counts",
+     "Table composed in PA, posted <em>above</em> the callouts",
+     "Payload is counts + nearest deadlines only, never raw rows",
+     "A balanced week renders as exactly one line",
+     "Owners with zero items still appear"
+   ]},
 
-  {id:"b9",n:"9",name:"Inbox Triage",tag:"ai",wave:"Wave 2",
-   trig:"Per inbound email",model:"haiku-4.5",rub:"inbox-triage.txt",
-   steps:["Cheap gate built and running <em>before</em> any model call",
-     "Gate verified for a full day — check what it muted",
+  {w:2,n:"9",name:"Inbox Triage",kind:"ai",
+   trig:"per inbound email",model:"haiku 4.5",rub:"inbox-triage.txt",
+   steps:[
+     "Cheap gate built and running <em>before</em> any model call",
+     "Gate watched for a full day — check what it muted",
      "Client map cached in the system prompt",
-     "URGENT count ≤ 2/day before John ever sees a ping",
+     "URGENT ≤ 2/day verified before John ever sees a ping",
      "Categories enabled only after two days of DM-to-self",
-     "Drafting enabled last; first ten drafts read in full"]},
+     "Drafting enabled last; first ten drafts read in full"
+   ]},
 
-  {id:"b10",n:"10",name:"Follow-Up Chaser",tag:"ai",wave:"Wave 2",
+  {w:2,n:"10",name:"Follow-Up Chaser",kind:"ai",
    trig:"08:15 Mon–Fri",model:"sonnet",rub:"chaser.txt + _shared-voice",
-   steps:["tblCRM exclusion working — Bot 4 owns those addresses",
-     "Business-hours cutoff reaches back over the weekend",
-     "Every candidate appears once across chase + skip",
-     "Nothing in chase where <em>we</em> owe the next step",
+   steps:[
+     "tblCRM exclusion working — Bot 4 owns those addresses",
+     "Business-hours cutoff reaches back across the weekend",
+     "Every candidate appears once across chase + skip — no silent drops",
+     "Nothing in <code>chase</code> where <em>we</em> owe the next step",
      "Drafts created in-thread via createReply, moved to Chases",
-     "Skip list with reasons posted to John"]},
+     "Skip list posted to John with reasons"
+   ]},
 
-  {id:"b14",n:"14",name:"Approval Manager",tag:"ai",wave:"Wave 2",
-   trig:"Daily 09:00",model:"sonnet (thin)",rub:"approval-nudge.txt",
-   steps:["Convention announced and rows actually appearing",
+  {w:2,n:"14",name:"Approval Manager",kind:"ai",
+   trig:"daily 09:00",model:"sonnet, thin",rub:"approval-nudge.txt",
+   steps:[
+     "Convention announced — and rows actually appearing",
      "<code>Requester</code> column added to tblWorkplan",
      "Age branches verified at 1 / 4 / 9 days",
      "Two items, one client → exactly one draft",
-     "brief-extras appended not overwritten (Bot 2 clears it)",
-     "Bot 12 RAID pull uses <code>Status ne 'done'</code>"]},
+     "<code>brief-extras</code> appended, never overwritten",
+     "Bot 12's RAID pull uses <code>Status ne 'done'</code>"
+   ]},
 
-  {id:"b7",n:"7",name:"Meeting → Tasks",tag:"ai",wave:"Wave 3",
-   trig:"Every 30 min, 08–20",model:"sonnet",rub:"meeting-tasks.txt",
-   steps:["Cursor read, and advanced at the end of TRY only",
-     "Client matched by Attio record id where available",
-     "open_raid actually populated — re-run produces zero new actions",
+  {w:3,n:"7",name:"Meeting → Tasks",kind:"ai",
+   trig:"every 30 min, 08–20",model:"sonnet",rub:"meeting-tasks.txt",
+   steps:[
+     "Cursor advances at the end of TRY only",
+     "Client matched on Attio record id where available",
+     "<code>open_raid</code> populated — a re-run produces zero new actions",
      "Apply to each at concurrency 1",
      "Recap posts to the right client channel",
-     "updates[] posted for humans, not auto-patched",
-     "Unmatched transcripts digested to John"]},
+     "<code>updates[]</code> posted for humans, not auto-patched",
+     "Unmatched transcripts digested to John"
+   ]},
 
-  {id:"b11",n:"11",name:"Meeting Prep",tag:"ai",wave:"Wave 3",
+  {w:3,n:"11",name:"Meeting Prep",kind:"ai",
    trig:"11a every 15 min · 11b button",model:"opus",rub:"meeting-prep.txt",
-   steps:["11b built first — iterate the rubric instantly",
+   steps:[
+     "11b built first — iterate the rubric in seconds, not quarter-hours",
      "Payloads slimmed; no raw HTML bodies",
-     "NOT DONE promise appears above everything else",
-     "prep-done key written after the Teams post succeeds",
-     "Weekly cleanup of prep-done:* rows",
-     "Failed source passes [] plus a note in the payload"]},
+     "A NOT DONE promise appears above everything else",
+     "<code>prep-done</code> key written <em>after</em> the Teams post succeeds",
+     "Weekly cleanup of <code>prep-done:*</code> rows",
+     "A failed source passes <code>[]</code> plus a note in the payload"
+   ]},
 
-  {id:"b8",n:"8",name:"Client Request Detector",tag:"ai",wave:"Wave 3",
-   trig:"Every 30 min",model:"sonnet",rub:"request-detector.txt",
-   steps:["Bot 1's rubric edited — deliverable detection dropped",
+  {w:3,n:"8",name:"Client Request Detector",kind:"ai",
+   trig:"every 30 min",model:"sonnet",rub:"request-detector.txt",
+   steps:[
+     "Bot 1's rubric edited — deliverable detection dropped",
      "Separate cursor key, shared <code>seen-hashes</code>",
-     "One batched Claude call per run, not per message",
+     "One batched call per run, never one per message",
      "Hash list written once per run, trimmed to 500",
      "Status questions do <em>not</em> become requests",
-     "Catch alerts throttled to once per 2h"]},
+     "Catch alerts throttled to once per 2h"
+   ]},
 
-  {id:"b12",n:"12",name:"Weekly Client Report",tag:"ai",wave:"Wave 4",
+  {w:4,n:"12",name:"Weekly Client Report",kind:"ai",
    trig:"Friday 14:00",model:"sonnet",rub:"client-report.txt + _shared-voice",
-   steps:["Metrics pull wrapped in continue-on-failure, sends null",
+   steps:[
+     "Metrics pull wrapped in continue-on-failure, sends <code>null</code>",
      "Per-client scope — one failure can't kill the other seven",
      "DONE THIS WEEK names outcomes, never activities",
-     "BLOCKED contains only genuinely client-blocked items",
+     "BLOCKED holds only genuinely client-blocked items",
      "A week with no real win omits WINS entirely",
-     "Draft + owner cc + Teams link to the account owner"]},
+     "Draft + owner cc + Teams link to the account owner"
+   ]},
 
-  {id:"b13",n:"13",name:"Account Intelligence",tag:"ai",wave:"Wave 4",
-   trig:"Button · optional Teams keyword",model:"opus",rub:"account-intel.txt",
-   steps:["Teams keyword trigger scoped to your own notes channel only",
+  {w:4,n:"13",name:"Account Intelligence",kind:"ai",
+   trig:"button · optional Teams keyword",model:"opus",rub:"account-intel.txt",
+   steps:[
+     "Keyword trigger scoped to your own notes channel <em>only</em>",
      "No client match → list valid names, never guess",
-     "Emails slimmed to 500 chars; call notes not truncated",
+     "Emails slimmed to 500 chars; call notes left untruncated",
      "Every sentiment claim carries a dated quote",
-     "Failed source noted in payload — 'not in data' ≠ 'not happening'"]},
+     "Failed source noted in payload — “not in data” ≠ “not happening”"
+   ]},
 
-  {id:"b16",n:"16",name:"New Client Setup",tag:"pa",wave:"Wave 4",
+  {w:4,n:"16",name:"New Client Setup",kind:"pa",
    trig:"Forms intake · or button",model:"none",rub:"access-request-template.txt",
-   steps:["Duplicate guard stops a second run cold",
-     "Client name trimmed — a trailing space breaks every eq filter",
+   steps:[
+     "Duplicate guard stops a second run cold",
+     "Client name trimmed — a trailing space breaks every <code>eq</code> filter",
      "Conditional tasks fire on Services (local → GBP, NAP)",
-     "Attio upsert by domain, not blind POST",
-     "TeamsChannelId captured at creation",
+     "Attio upsert by domain, not a blind POST",
+     "TeamsChannelId captured at creation — hard to get later",
      "Clients + Domains + ClientAccess rows all seeded",
-     "Access email read from the Rubrics library, not pasted inline"]}
+     "Access email read from the Rubrics library, not pasted inline"
+   ]}
 ];
 
 const COSTS = [
-  ["7 · Meeting Tasks","sonnet","~5/day","~$8"],
-  ["8 · Request Detector","sonnet","24/day, most exit early","~$6"],
-  ["9 · Inbox Triage","haiku","~60/day after gate","~$4"],
-  ["10 · Chaser","sonnet","1/weekday","~$2"],
-  ["11 · Meeting Prep","opus","~4/weekday","~$25"],
-  ["12 · Client Report","sonnet","~8/week","~$3"],
-  ["13 · Account Intel","opus","~10/week on demand","~$18"],
-  ["14 · Approval Nudge","sonnet","1/weekday, often empty","~$1"],
-  ["15 · Workload","sonnet","1/week","&lt;$1"],
-  ["16 · New Client Setup","none","per signing","$0"],
-  ["17 · Access Auditor","sonnet","1/week","~$1"]
+  ["7 · Meeting Tasks","sonnet","~5/day",8],
+  ["8 · Request Detector","sonnet","24/day, most exit early",6],
+  ["9 · Inbox Triage","haiku","~60/day after the gate",4],
+  ["10 · Chaser","sonnet","1/weekday",2],
+  ["11 · Meeting Prep","opus","~4/weekday",25],
+  ["12 · Client Report","sonnet","~8/week",3],
+  ["13 · Account Intel","opus","~10/week, on demand",18],
+  ["14 · Approval Nudge","sonnet","1/weekday, often empty",1],
+  ["15 · Workload","sonnet","1/week",1],
+  ["16 · New Client Setup","—","per signing",0],
+  ["17 · Access Auditor","sonnet","1/week",1]
 ];
 
-const KEY = "taasflow-book2-progress";
+const KEY = "taasflow-book2-v1";
 let state = {};
-try { state = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { state = {}; }
+try { state = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (_) { state = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {} };
 
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
-
-function checklist(items, prefix) {
-  return `<ul class="ck">` + items.map((t, i) => {
-    const id = `${prefix}-${i}`;
-    const on = state[id] ? " on" : "";
-    return `<li class="${on.trim()}"><input type="checkbox" id="${id}"${state[id] ? " checked" : ""}>` +
-           `<label for="${id}">${t}</label></li>`;
-  }).join("") + `</ul>`;
+function checklist(items, prefix){
+  return '<ul class="ck">' + items.map((t,i) => {
+    const id = prefix + "-" + i;
+    const on = !!state[id];
+    return '<li class="' + (on ? "on" : "") + '">' +
+             '<input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + '>' +
+             '<label for="' + id + '">' + t + '</label>' +
+           '</li>';
+  }).join("") + '</ul>';
 }
 
-document.getElementById("foundation").innerHTML =
-  checklist(FOUNDATION.map(f => f[1]), "fnd");
+document.getElementById("foundation").innerHTML = checklist(FOUNDATION, "fnd");
 
-document.getElementById("fleet").innerHTML = BOTS.map(b => {
-  const steps = b.steps.concat(DONE);
-  return `<div class="bot" data-id="${b.id}">
-    <div class="head">
-      <span class="num">BOT ${b.n}</span>
-      <span class="name">${b.name}</span>
-      <span class="tag ${b.tag === "pa" ? "t-pa" : "t-ai"}">${b.tag === "pa" ? "Pure PA" : "PA + Claude"}</span>
-      <span class="wave">${b.wave}</span>
-      <span class="count" data-count="${b.id}"></span>
-    </div>
-    <div class="body">
-      <p class="meta">
-        <span><strong>Trigger</strong> ${b.trig}</span>
-        <span><strong>Model</strong> ${b.model}</span>
-        <span><strong>Rubric</strong> <code>${b.rub}</code></span>
-      </p>
-      ${checklist(steps, b.id)}
-    </div>
-  </div>`;
-}).join("");
+function card(b){
+  const id = "b" + b.n;
+  return '<div class="bot" data-id="' + id + '">' +
+    '<button class="head" type="button" aria-expanded="false">' +
+      '<span class="num">BOT ' + b.n.padStart(2,"0") + '</span>' +
+      '<span class="name">' + b.name + '</span>' +
+      '<span class="kind ' + (b.kind === "pa" ? "k-pa" : "k-ai") + '">' +
+        (b.kind === "pa" ? "Pure PA" : "PA + Claude") + '</span>' +
+      '<span class="tick" data-tick="' + id + '"></span>' +
+      '<span class="chev">▶</span>' +
+    '</button>' +
+    '<div class="body">' +
+      '<div class="meta">' +
+        '<span><b>Trigger</b> ' + b.trig + '</span>' +
+        '<span><b>Model</b> ' + b.model + '</span>' +
+        '<span><b>Rubric</b> <code>' + b.rub + '</code></span>' +
+      '</div>' +
+      checklist(b.steps, id) +
+      '<p class="gate">Then the four gates that apply to every bot:</p>' +
+      checklist(GATES.concat([
+        "Cursor advance sits at the end of TRY, never in FINALLY"
+      ]), id + "g") +
+    '</div>' +
+  '</div>';
+}
 
+[1,2,3,4].forEach(w => {
+  document.getElementById("w" + w).innerHTML =
+    BOTS.filter(b => b.w === w).map(card).join("");
+});
+
+const maxCost = Math.max.apply(null, COSTS.map(c => c[3]));
 document.getElementById("costs").innerHTML = COSTS.map(c =>
-  `<tr><td>${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td><td class="n">${c[3]}</td></tr>`
+  '<tr><td>' + c[0] + '</td><td>' + c[1] + '</td><td>' + c[2] + '</td>' +
+  '<td class="n">' + (c[3] === 0 ? "$0" : (c[3] === 1 ? "&lt;$2" : "~$" + c[3])) + '</td>' +
+  '<td class="bar-cell"><div class="minibar"><i style="width:' +
+    Math.round((c[3] / maxCost) * 100) + '%"></i></div></td></tr>'
 ).join("");
 
-function refresh() {
-  const all = document.querySelectorAll('input[type="checkbox"]');
-  const hit = document.querySelectorAll('input[type="checkbox"]:checked');
+function boxes(prefix){
+  return Array.prototype.slice.call(
+    document.querySelectorAll('input[id^="' + prefix + '"]')
+  );
+}
+
+function refresh(){
+  const all = boxes("");
+  const hit = all.filter(b => b.checked);
   const pct = all.length ? (hit.length / all.length) * 100 : 0;
   document.getElementById("bar").style.width = pct + "%";
-  document.getElementById("pct").textContent = `${hit.length} / ${all.length}`;
+  document.getElementById("tally").textContent = hit.length + " / " + all.length;
 
   BOTS.forEach(b => {
-    const boxes = document.querySelectorAll(`input[id^="${b.id}-"]`);
-    const on = document.querySelectorAll(`input[id^="${b.id}-"]:checked`);
-    const el = document.querySelector(`[data-count="${b.id}"]`);
-    if (el) el.textContent = `${on.length}/${boxes.length}`;
-    const card = document.querySelector(`.bot[data-id="${b.id}"]`);
-    if (card) card.classList.toggle("done", boxes.length > 0 && on.length === boxes.length);
+    const id = "b" + b.n;
+    const mine = all.filter(x => x.id.indexOf(id + "-") === 0 || x.id.indexOf(id + "g-") === 0);
+    const on = mine.filter(x => x.checked);
+    const tick = document.querySelector('[data-tick="' + id + '"]');
+    if (tick) tick.textContent = on.length + "/" + mine.length;
+    const el = document.querySelector('.bot[data-id="' + id + '"]');
+    if (el) el.classList.toggle("done", mine.length > 0 && on.length === mine.length);
   });
 
-  const fndBoxes = document.querySelectorAll('input[id^="fnd-"]');
-  const fndOn = document.querySelectorAll('input[id^="fnd-"]:checked');
-  const p = document.getElementById("phase");
-  if (fndOn.length < fndBoxes.length) {
-    p.textContent = `Foundation ${fndOn.length}/${fndBoxes.length} — finish this before any flow.`;
-  } else {
-    const next = BOTS.find(b => {
-      const boxes = document.querySelectorAll(`input[id^="${b.id}-"]`);
-      const on = document.querySelectorAll(`input[id^="${b.id}-"]:checked`);
-      return on.length < boxes.length;
-    });
-    p.textContent = next
-      ? `Foundation done. Next up: Bot ${next.n} · ${next.name} (${next.wave}).`
-      : "Book 2 complete — all eleven bots done. Continue to Book 3.";
+  const fnd = boxes("fnd-");
+  const fndOn = fnd.filter(x => x.checked);
+  const next = document.getElementById("next");
+
+  if (fndOn.length < fnd.length) {
+    next.innerHTML = "Foundation — <em>" + fndOn.length + " of " + fnd.length +
+                     " done. Finish this before any flow.</em>";
+    return;
   }
+  const pending = BOTS.filter(b => {
+    const id = "b" + b.n;
+    const mine = all.filter(x => x.id.indexOf(id + "-") === 0 || x.id.indexOf(id + "g-") === 0);
+    return mine.some(x => !x.checked);
+  })[0];
+
+  next.innerHTML = pending
+    ? "Next up — Bot " + pending.n + " · " + pending.name +
+      " <em>(wave " + pending.w + ")</em>"
+    : "Book 2 complete — <em>all eleven bots done. Continue to Book 3.</em>";
 }
 
 document.addEventListener("change", e => {
-  if (e.target.type !== "checkbox") return;
-  state[e.target.id] = e.target.checked;
-  e.target.closest("li").classList.toggle("on", e.target.checked);
+  const t = e.target;
+  if (!t || t.type !== "checkbox") return;
+  state[t.id] = t.checked;
+  const li = t.closest("li");
+  if (li) li.classList.toggle("on", t.checked);
   save();
   refresh();
 });
 
 document.addEventListener("click", e => {
   const head = e.target.closest(".head");
-  if (head) head.parentElement.classList.toggle("open");
+  if (!head) return;
+  const bot = head.parentElement;
+  const open = bot.classList.toggle("open");
+  head.setAttribute("aria-expanded", open ? "true" : "false");
 });
 
-document.getElementById("expand").onclick =
-  () => document.querySelectorAll(".bot").forEach(b => b.classList.add("open"));
-document.getElementById("collapse").onclick =
-  () => document.querySelectorAll(".bot").forEach(b => b.classList.remove("open"));
+document.getElementById("expand").onclick = () => {
+  document.querySelectorAll(".bot").forEach(b => {
+    b.classList.add("open");
+    b.querySelector(".head").setAttribute("aria-expanded","true");
+  });
+};
+document.getElementById("collapse").onclick = () => {
+  document.querySelectorAll(".bot").forEach(b => {
+    b.classList.remove("open");
+    b.querySelector(".head").setAttribute("aria-expanded","false");
+  });
+};
 document.getElementById("reset").onclick = () => {
-  if (!confirm("Clear all build progress in this browser?")) return;
+  if (!confirm("Clear all build progress stored in this browser?")) return;
   state = {};
   save();
   document.querySelectorAll('input[type="checkbox"]').forEach(c => {
     c.checked = false;
-    c.closest("li").classList.remove("on");
+    const li = c.closest("li");
+    if (li) li.classList.remove("on");
   });
   refresh();
 };
 
 refresh();
 </script>
+
 </body>
 </html>
