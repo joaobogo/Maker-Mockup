@@ -1,0 +1,23 @@
+{
+  "_comment": "SharePoint stand-in for MOCK=1.",
+  "items": [
+    {
+      "id": "file-1",
+      "name": "ESL-SOW-Phase2-v3.docx",
+      "parentReference": { "driveId": "mock-drive" },
+      "lastModifiedDateTime": "2026-07-26T10:00:00Z",
+      "lastModifiedBy": { "user": { "displayName": "Chris" } },
+      "webUrl": "mock://files/ESL-SOW-Phase2-v3.docx",
+      "content": "Statement of work, phase 2. Two phases so it clears the board threshold."
+    },
+    {
+      "id": "file-2",
+      "name": "Highlander-onboarding-pack.md",
+      "parentReference": { "driveId": "mock-drive" },
+      "lastModifiedDateTime": "2026-08-02T09:00:00Z",
+      "lastModifiedBy": { "user": { "displayName": "Fabiana" } },
+      "webUrl": "mock://files/Highlander-onboarding-pack.md",
+      "content": "# Onboarding pack\n\nv2 in progress — access matrix still open."
+    }
+  ]
+}

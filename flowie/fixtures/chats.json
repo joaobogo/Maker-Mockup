@@ -1,0 +1,21 @@
+{
+  "_comment": "Teams message stand-in for MOCK=1.",
+  "messages": [
+    {
+      "id": "chat-1",
+      "from": { "user": { "displayName": "Kaio" } },
+      "createdDateTime": "2026-08-07T13:20:00Z",
+      "channelIdentity": { "channelId": "19:replace-with-real-channel-id@thread.tacv2" },
+      "body": { "content": "Vou fechar a transferência de DNS da Highlander até sexta." },
+      "webUrl": "mock://teams/chat-1"
+    },
+    {
+      "id": "chat-2",
+      "from": { "user": { "displayName": "Chris" } },
+      "createdDateTime": "2026-08-07T18:05:00Z",
+      "channelIdentity": { "channelId": "19:replace-with-real-channel-id@thread.tacv2" },
+      "body": { "content": "ESL board approved on the 5th, signature should land this week." },
+      "webUrl": "mock://teams/chat-2"
+    }
+  ]
+}

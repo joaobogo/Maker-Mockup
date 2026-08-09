@@ -1,0 +1,26 @@
+{
+  "_comment": "Calendar stand-in for MOCK=1.",
+  "events": [
+    {
+      "subject": "Highlander weekly",
+      "start": { "dateTime": "2026-08-10T12:00:00", "timeZone": "America/Sao_Paulo" },
+      "end": { "dateTime": "2026-08-10T12:30:00", "timeZone": "America/Sao_Paulo" },
+      "organizer": { "emailAddress": { "name": "Kaio", "address": "kaio@taasflow.com" } },
+      "attendees": [
+        { "emailAddress": { "name": "Peter Vance", "address": "peter@highlander.example.com" } },
+        { "emailAddress": { "name": "Kaio", "address": "kaio@taasflow.com" } }
+      ],
+      "location": { "displayName": "Teams" },
+      "bodyPreview": "Phase 2 scoping + DNS transfer status"
+    },
+    {
+      "subject": "ESL — SOW follow-up",
+      "start": { "dateTime": "2026-08-10T15:00:00", "timeZone": "America/Sao_Paulo" },
+      "end": { "dateTime": "2026-08-10T15:30:00", "timeZone": "America/Sao_Paulo" },
+      "organizer": { "emailAddress": { "name": "Chris", "address": "chris@taasflow.com" } },
+      "attendees": [{ "emailAddress": { "name": "Marina Costa", "address": "marina@esl.example.com" } }],
+      "location": { "displayName": "Teams" },
+      "bodyPreview": "Board went ahead on the 5th — checking where the signature is"
+    }
+  ]
+}

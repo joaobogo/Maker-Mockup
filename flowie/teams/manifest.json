@@ -1,0 +1,63 @@
+{
+  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.17/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.17",
+  "version": "2.0.0",
+  "id": "REPLACE-WITH-YOUR-ENTRA-APP-ID",
+  "packageName": "com.taasflow.flowie",
+  "developer": {
+    "name": "TaaSFlow",
+    "websiteUrl": "https://taasflow.com",
+    "privacyUrl": "https://taasflow.com/privacy",
+    "termsOfUseUrl": "https://taasflow.com/terms"
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "name": {
+    "short": "Flowie",
+    "full": "Flowie — TaaSFlow's teammate"
+  },
+  "description": {
+    "short": "Ask Flowie about the plan, the clients and the week.",
+    "full": "Flowie is a TaaSFlow teammate. Ask about the RAID, clients, mail and the calendar; give it work and it does it and reports exactly what it did. Anything client-facing it drafts and holds for a human 👍 before sending. It never deletes anything, and every write it makes is in an audit log."
+  },
+  "accentColor": "#C98A2E",
+  "bots": [
+    {
+      "botId": "REPLACE-WITH-YOUR-ENTRA-APP-ID",
+      "scopes": ["personal", "team", "groupChat"],
+      "supportsFiles": false,
+      "isNotificationOnly": false,
+      "supportsCalling": false,
+      "supportsVideo": false,
+      "commandLists": [
+        {
+          "scopes": ["personal", "team", "groupChat"],
+          "commands": [
+            { "title": "brief", "description": "Today's brief: late items, meetings, what needs you" },
+            { "title": "status <client>", "description": "What's open for a client, from the RAID" },
+            { "title": "prep <client>", "description": "Prep me for the next call with this client" },
+            { "title": "add <item> due <date>", "description": "Put something in the RAID" },
+            { "title": "pending", "description": "Drafts waiting for a 👍" },
+            { "title": "why", "description": "What Flowie did recently, and who asked" }
+          ]
+        }
+      ]
+    }
+  ],
+  "permissions": ["identity", "messageTeamMembers"],
+  "validDomains": ["flowie.taasflow.com"],
+  "webApplicationInfo": {
+    "id": "REPLACE-WITH-YOUR-ENTRA-APP-ID",
+    "resource": "https://RscBasedStoreApp"
+  },
+  "authorization": {
+    "permissions": {
+      "resourceSpecific": [
+        { "name": "ChannelMessage.Read.Group", "type": "Application" },
+        { "name": "ChatMessage.Read.Chat", "type": "Application" }
+      ]
+    }
+  }
+}

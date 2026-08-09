@@ -1,0 +1,39 @@
+{
+  "_comment": "Attio stand-in for MOCK=1.",
+  "companies": [
+    {
+      "id": "rec-highlander",
+      "name": "Highlander",
+      "domains": ["highlander.example.com"],
+      "stage": "Delivery",
+      "owner": "kaio",
+      "last_interaction": "2026-08-06"
+    },
+    {
+      "id": "rec-esl",
+      "name": "ESL",
+      "domains": ["esl.example.com"],
+      "stage": "Proposal",
+      "owner": "chris",
+      "last_interaction": "2026-07-27"
+    }
+  ],
+  "people": [
+    { "id": "per-marina", "name": "Marina Costa", "email": "marina@esl.example.com", "company": "ESL" },
+    { "id": "per-peter", "name": "Peter Vance", "email": "peter@highlander.example.com", "company": "Highlander" }
+  ],
+  "deals": [
+    { "id": "deal-esl-p2", "name": "ESL Phase 2", "value": 95000, "stage": "Proposal", "company": "ESL" }
+  ],
+  "notes": [
+    {
+      "id": "note-1",
+      "parent_record_id": "rec-esl",
+      "title": "call · 2026-07-22 · logged by Flowie",
+      "content": "Marina wants the SOW split into two phases so it clears their board threshold."
+    }
+  ],
+  "tasks": [
+    { "id": "task-1", "content": "Chase ESL SOW signature", "deadline_at": "2026-08-11T12:00:00Z", "linked": "rec-esl" }
+  ]
+}

@@ -1,0 +1,25 @@
+# /etc/caddy/Caddyfile — auto-HTTPS in four lines, which is the whole reason
+# Caddy is here rather than nginx.
+#
+# Only /api/messages is exposed. /healthz is bound to localhost so a curl from
+# the internet cannot enumerate conversation counts.
+
+flowie.taasflow.com {
+	encode gzip
+
+	# The Bot Framework endpoint. botbuilder validates the JWT on every request;
+	# this block just gets the bytes there.
+	handle /api/messages {
+		reverse_proxy localhost:3978
+	}
+
+	# Everything else is not part of the bot.
+	handle {
+		respond "Not found" 404
+	}
+
+	log {
+		output file /var/log/caddy/flowie.log
+		format json
+	}
+}

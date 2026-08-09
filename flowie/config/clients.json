@@ -1,0 +1,31 @@
+{
+  "_comment": "The client roster. Flowie reads this to resolve 'Highlander' to a channel, a domain and an Attio record. Replace the samples with the real list; nothing here is secret.",
+  "clients": [
+    {
+      "key": "highlander",
+      "name": "Highlander",
+      "domains": ["highlander.example.com"],
+      "teamsChannelId": "19:replace-with-real-channel-id@thread.tacv2",
+      "attioCompanyId": "",
+      "sharepointFolder": "/Clients/Highlander",
+      "owner": "kaio",
+      "dns": {
+        "watch": true,
+        "expect": { "spf": true, "dmarc": true, "mx": true, "tlsMinDays": 21 }
+      }
+    },
+    {
+      "key": "esl",
+      "name": "ESL",
+      "domains": ["esl.example.com"],
+      "teamsChannelId": "19:replace-with-real-channel-id@thread.tacv2",
+      "attioCompanyId": "",
+      "sharepointFolder": "/Clients/ESL",
+      "owner": "chris",
+      "dns": {
+        "watch": true,
+        "expect": { "spf": true, "dmarc": true, "mx": true, "tlsMinDays": 21 }
+      }
+    }
+  ]
+}

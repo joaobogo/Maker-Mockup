@@ -1,0 +1,9 @@
+{
+  "_comment": "Who Flowie works with. 'key' is what cron and proactive messages address; 'aad' is the Entra object id used for approver checks.",
+  "people": [
+    { "key": "john", "name": "John", "aad": "", "role": "founder", "language": "pt-BR", "deepModel": true },
+    { "key": "fabiana", "name": "Fabiana", "aad": "", "role": "operations", "language": "pt-BR" },
+    { "key": "kaio", "name": "Kaio", "aad": "", "role": "delivery", "language": "pt-BR" },
+    { "key": "chris", "name": "Chris", "aad": "", "role": "accounts", "language": "en" }
+  ]
+}

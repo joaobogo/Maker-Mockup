@@ -1,0 +1,37 @@
+[Unit]
+Description=Flowie — TaaSFlow's Teams teammate
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=flowie
+Group=flowie
+WorkingDirectory=/opt/flowie
+EnvironmentFile=/opt/flowie/.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+
+# The heartbeat runs inside this process, so there is one Flowie and one adapter.
+Environment=NODE_ENV=production
+
+# Flowie has no business writing outside its own state directory.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/flowie/state
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=1G
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=flowie
+
+[Install]
+WantedBy=multi-user.target

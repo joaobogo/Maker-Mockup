@@ -1,0 +1,27 @@
+{
+  "_comment": "Stand-in for the RAID workbook when MOCK=1. Same shape the Graph workbook API returns: a header list plus rows as arrays.",
+  "tblWorkplan": {
+    "columns": ["Item", "Client", "Owner", "Due", "Status", "Notes", "Source", "AddedBy", "AddedAt", "UpdatedBy", "UpdatedAt", "RequestedBy"],
+    "rows": [
+      ["Migrate DNS to new registrar", "Highlander", "kaio", "2026-08-05", "Open", "Registrar transfer code requested", "teams", "john", "2026-07-20T12:00:00Z", "", "", ""],
+      ["Q3 roadmap workshop", "ESL", "chris", "2026-08-14", "Open", "Waiting on their availability", "mail", "john", "2026-07-28T09:30:00Z", "", "", ""],
+      ["Onboarding pack v2", "Highlander", "fabiana", "2026-08-20", "Open", "", "teams", "fabiana", "2026-08-01T15:10:00Z", "", "", ""],
+      ["Invoice reconciliation July", "ESL", "fabiana", "2026-07-31", "Done", "Closed with their finance team", "mail", "fabiana", "2026-07-10T11:00:00Z", "fabiana", "2026-08-01T10:00:00Z", ""]
+    ]
+  },
+  "tblWeeklyRAID": {
+    "columns": ["Type", "Item", "Client", "Owner", "Due", "Status", "Impact", "Notes", "AddedBy", "AddedAt", "UpdatedBy", "UpdatedAt", "RequestedBy"],
+    "rows": [
+      ["Risk", "Single point of failure on the DNS admin account", "Highlander", "kaio", "2026-08-12", "Open", "High", "Only Kaio has access", "kaio", "2026-08-04T08:00:00Z", "", "", ""],
+      ["Issue", "ESL has not replied to the SOW for 11 days", "ESL", "chris", "2026-08-07", "Open", "Medium", "Chased twice", "chris", "2026-07-27T16:20:00Z", "", "", ""],
+      ["Decision", "Standardise on Attio for pipeline, drop the spreadsheet", "", "john", "", "Closed", "", "Agreed in the Monday call", "john", "2026-07-15T13:00:00Z", "", "", ""]
+    ]
+  },
+  "tblCRM": {
+    "columns": ["Account", "Stage", "Value", "Owner", "NextStep", "NextStepDate", "LastTouch", "AddedBy", "AddedAt", "UpdatedBy", "UpdatedAt", "RequestedBy"],
+    "rows": [
+      ["Highlander", "Delivery", "R$ 180.000", "kaio", "Phase 2 scoping", "2026-08-18", "2026-08-06", "john", "2026-05-02T10:00:00Z", "", "", ""],
+      ["ESL", "Proposal", "R$ 95.000", "chris", "Chase SOW signature", "2026-08-11", "2026-07-27", "chris", "2026-06-11T14:00:00Z", "", "", ""]
+    ]
+  }
+}
