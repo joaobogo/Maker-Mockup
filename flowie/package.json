@@ -3,7 +3,9 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "cron": "node cron.js",
@@ -12,7 +14,8 @@
     "icons": "node scripts/make-icons.mjs",
     "package:teams": "node scripts/package-teams-app.mjs",
     "doctor": "node scripts/doctor.mjs",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "smoke": "node scripts/smoke-live.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.226",

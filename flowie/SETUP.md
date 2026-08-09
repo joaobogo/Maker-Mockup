@@ -185,7 +185,7 @@ Then: search `Flowie` in Teams, DM it, and add it to the channels it should see.
 | Day | Milestone | Done when |
 | --- | --- | --- |
 | 1 | Echo bot live | `@Flowie` replies in a DM and in a channel through the VPS |
-| 2 | Brain + read tools | "What's open for Highlander?" is answered from the real RAID; mail and file search work |
+| 2 | Brain + read tools | `npm run smoke` passes all four checks; "What's open for Highlander?" is answered from the real RAID; mail and file search work |
 | 3 | Writes + tiers | "Add X to the RAID, due Friday" lands a row and reports it; a draft is created; propose → 👍 → sent works end to end |
 | 4 | Heartbeat | The brief and the sentinel post on schedule, unprompted |
 | 5 | Onboarding | Manifest polished, announced in the team channel, persona tuned from the first real conversations |
@@ -210,6 +210,15 @@ a different message than the card. The refusal is in the audit table either way.
 
 **Costs climbing.** `/healthz` reports the day's spend. Lower
 `DAILY_BUDGET_USD`, or move a chatty skill to `MODEL_CHEAP`.
+
+**"Authentication error" in the logs, or `npm run smoke` failing on every
+turn.** That is the model, not Teams: check `ANTHROPIC_API_KEY` in `.env`.
+Flowie's brain runs the Claude CLI bundled in `node_modules`, so `npm ci` must
+have completed — a partial install shows up as a spawn failure instead.
+
+**A tool the model tried to use was denied.** Look for `tool.denied` in the log
+and a row in the audit table. Only the tools in `tools/` exist; anything else is
+refused at the permission layer by design.
 
 **Something has gone wrong and you want it to stop.** `FLOWIE_READ_ONLY=1` in
 `.env`, `systemctl restart flowie`. It keeps answering questions and refuses

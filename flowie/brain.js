@@ -11,11 +11,47 @@ import { tools, toolNames } from "./tools/index.js";
 import { loadSkill } from "./tools/skills.js";
 import * as store from "./store.js";
 import * as spend from "./lib/spend.js";
-import { runWithContext } from "./lib/tiers.js";
+import { runWithContext, currentContext } from "./lib/tiers.js";
 import { log } from "./lib/log.js";
 
 const PERSONA = fs.readFileSync(path.join(ROOT, "persona.md"), "utf8");
 const ALLOWED = toolNames();
+const ALLOWED_SET = new Set(ALLOWED);
+
+/**
+ * The permission layer, one level above the tiers.
+ *
+ * We deliberately do NOT run with permissionMode "bypassPermissions": that maps
+ * to --dangerously-skip-permissions, which grants everything and refuses to run
+ * as root (a nasty surprise on a fresh VPS). Instead every tool call is checked
+ * against the registry here — Flowie's own tools are allowed and the tier rules
+ * inside them do the real work; anything else is denied and audited.
+ *
+ * In practice nothing else should ever appear, because the brain also runs with
+ * tools: []. If something does, that is worth knowing about.
+ */
+export async function canUseTool(toolName, input) {
+  if (ALLOWED_SET.has(toolName)) {
+    log.debug("tool.allowed", { tool: toolName });
+    return { behavior: "allow", updatedInput: input };
+  }
+  const ctx = currentContext();
+  log.warn("tool.denied", { tool: toolName, actor: ctx.actor });
+  store.audit({
+    actor: ctx.actor,
+    source: ctx.source,
+    conversationId: ctx.conversationId,
+    tool: toolName,
+    tier: "denied",
+    args: input,
+    ok: false,
+    result: "not one of Flowie's tools — denied at the permission layer",
+  });
+  return {
+    behavior: "deny",
+    message: `${toolName} is not one of Flowie's tools. Only the raid, graph, attio, propose, dns, memory and skills tools exist.`,
+  };
+}
 
 /** Opus for the owner and for the daily brief; Sonnet for everything else. */
 export function pickModel({ actor, isChannel, deep }) {
@@ -78,12 +114,17 @@ async function run({ prompt, systemPrompt, conversationId, model, maxTurns = con
         systemPrompt,
         model,
         mcpServers: tools,
-        allowedTools: ALLOWED,
-        // No Bash, no Read, no Write, no WebFetch. Flowie's only hands are the
-        // MCP tools above — a Teams message cannot reach the VPS filesystem.
+        // Deliberately NO allowedTools: a bare name there auto-approves the
+        // tool before canUseTool is consulted, which would make the allowlist
+        // below dead code. Letting every call fall through to the callback is
+        // what makes it a real gate.
+        //
+        // No Bash, no Read, no Write, no WebFetch either. Flowie's only hands
+        // are the MCP tools above — a Teams message cannot reach the VPS
+        // filesystem or shell.
         tools: [],
         maxTurns,
-        permissionMode: "bypassPermissions", // tiers are enforced inside the tools
+        canUseTool, // allowlist; the tier rules inside each tool do the rest
         settingSources: [], // ignore any ~/.claude config on the box
         ...(resumeId ? { resume: resumeId } : {}),
       },

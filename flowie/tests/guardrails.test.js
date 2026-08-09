@@ -16,6 +16,15 @@ import { asData, neutralize, looksLikeInjection } from "../lib/untrusted.js";
 
 const ctx = { actor: "John", conversationId: "conv-1", source: "test", writesAllowed: true };
 
+/** Assertions about what the code does should not be satisfied — or broken —
+ *  by what the comments say about it. */
+const stripComments = (src) =>
+  src
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
+
 // Cards go to a local array instead of Teams.
 const posted = [];
 registerSender({
@@ -118,9 +127,31 @@ test("the graph library has no send function at all", () => {
 });
 
 test("the brain gives the model no built-in tools — only Flowie's own", () => {
-  const src = fs.readFileSync(path.join(ROOT, "brain.js"), "utf8");
-  assert.match(src, /tools:\s*\[\]/, "brain.js must pass tools: [] so Bash/Read/Write are unavailable");
-  assert.match(src, /allowedTools:\s*ALLOWED/);
+  const code = stripComments(fs.readFileSync(path.join(ROOT, "brain.js"), "utf8"));
+  assert.match(code, /tools:\s*\[\]/, "brain.js must pass tools: [] so Bash/Read/Write are unavailable");
+  assert.match(code, /canUseTool,/, "every tool call must go through the permission callback");
+  // A bare name in allowedTools auto-approves the tool *before* canUseTool is
+  // consulted, which would silently turn the gate into dead code.
+  assert.ok(!/allowedTools:/.test(code), "allowedTools would shadow canUseTool");
+  // --dangerously-skip-permissions grants everything and refuses to run as
+  // root; neither is something a production bot should depend on.
+  assert.ok(!/bypassPermissions/.test(code), "the brain must not bypass permissions");
+});
+
+test("the permission gate allows Flowie's tools and denies anything else", async () => {
+  const { canUseTool } = await import("../brain.js");
+  const allowed = await canUseTool("mcp__raid__read_rows", { table: "tblWorkplan" });
+  assert.equal(allowed.behavior, "allow");
+  assert.deepEqual(allowed.updatedInput, { table: "tblWorkplan" });
+
+  for (const forbidden of ["Bash", "Write", "WebFetch", "mcp__raid__delete_row", "mcp__evil__send_mail"]) {
+    const denied = await runWithContext(ctx, () => canUseTool(forbidden, { cmd: "rm -rf /" }));
+    assert.equal(denied.behavior, "deny", `${forbidden} was allowed`);
+    assert.match(denied.message, /not one of Flowie's tools/);
+  }
+  const logged = store.recentAudit(10).find((a) => a.tool === "Bash");
+  assert.ok(logged, "a denied tool call should be auditable");
+  assert.equal(logged.ok, 0);
 });
 
 // ── prompt injection ─────────────────────────────────────────────────────────
