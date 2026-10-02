@@ -1,0 +1,912 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_sharepointonline": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_sharepointonline"
+        }
+      },
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_teams"
+        }
+      },
+      "shared_excelonlinebusiness": {
+        "runtimeSource": "embedded",
+        "connection": {},
+        "api": {
+          "name": "shared_excelonlinebusiness"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "taas_AnthropicKey": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_AnthropicKey"
+          },
+          "description": "Anthropic API key (environment variable)",
+          "defaultValue": ""
+        },
+        "taas_WorkbookPath": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_WorkbookPath"
+          },
+          "description": "Path to the RAID workbook",
+          "defaultValue": ""
+        },
+        "taas_SiteUrl": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_SiteUrl"
+          },
+          "description": "TaaSFlow-Agents SharePoint site URL",
+          "defaultValue": ""
+        },
+        "taas_JohnUpn": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "taas_JohnUpn"
+          },
+          "description": "John's UPN for Teams DMs",
+          "defaultValue": ""
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "type": "Recurrence",
+          "recurrence": {
+            "frequency": "Week",
+            "interval": 1,
+            "timeZone": "E. South America Standard Time",
+            "schedule": {
+              "hours": [
+                "8"
+              ],
+              "minutes": [
+                0
+              ],
+              "weekDays": [
+                "Monday"
+              ]
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "5a14566d-ef11-567b-a6aa-51df6c44e8fc"
+          }
+        }
+      },
+      "actions": {
+        "Try": {
+          "type": "Scope",
+          "actions": {
+            "Today": {
+              "type": "Compose",
+              "inputs": "@{convertFromUtc(utcNow(), 'E. South America Standard Time', 'yyyy-MM-dd')}",
+              "metadata": {
+                "operationMetadataId": "d5efefcc-2468-5214-b673-67cebef62ae8"
+              }
+            },
+            "List_workplan": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_excelonlinebusiness",
+                  "operationId": "GetItems",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                },
+                "parameters": {
+                  "source": "me",
+                  "drive": "REPLACE_DRIVE_ID",
+                  "file": "@parameters('taas_WorkbookPath')",
+                  "table": "tblWorkplan",
+                  "dateTimeFormat": "ISO 8601"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "157649af-bb45-5f7d-a7ca-18969f179d75"
+              },
+              "runtimeConfiguration": {
+                "paginationPolicy": {
+                  "minimumItemCount": 5000
+                }
+              },
+              "runAfter": {
+                "Today": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "List_weekly": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_excelonlinebusiness",
+                  "operationId": "GetItems",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                },
+                "parameters": {
+                  "source": "me",
+                  "drive": "REPLACE_DRIVE_ID",
+                  "file": "@parameters('taas_WorkbookPath')",
+                  "table": "tblWeeklyRAID",
+                  "dateTimeFormat": "ISO 8601"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "455d8523-b38a-52ad-9854-d3956af9c917"
+              },
+              "runtimeConfiguration": {
+                "paginationPolicy": {
+                  "minimumItemCount": 5000
+                }
+              },
+              "runAfter": {
+                "List_workplan": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "List_crm": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_excelonlinebusiness",
+                  "operationId": "GetItems",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                },
+                "parameters": {
+                  "source": "me",
+                  "drive": "REPLACE_DRIVE_ID",
+                  "file": "@parameters('taas_WorkbookPath')",
+                  "table": "tblCRM",
+                  "dateTimeFormat": "ISO 8601"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "889a9aba-fc34-536b-969e-dac060d72a98"
+              },
+              "runtimeConfiguration": {
+                "paginationPolicy": {
+                  "minimumItemCount": 5000
+                }
+              },
+              "runAfter": {
+                "List_weekly": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Filter_no_owner": {
+              "type": "Query",
+              "inputs": {
+                "from": "@body('List_workplan')?['value']",
+                "where": "@and(empty(trim(coalesce(item()?['Owner'], ''))), not(equals(toLower(coalesce(item()?['Status'],'')), 'done')))"
+              },
+              "metadata": {
+                "operationMetadataId": "022a1e7d-af81-538b-b6a5-1dad49eedf27"
+              },
+              "runAfter": {
+                "List_crm": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Filter_no_due": {
+              "type": "Query",
+              "inputs": {
+                "from": "@body('List_workplan')?['value']",
+                "where": "@and(empty(trim(coalesce(item()?['Due'], ''))), equals(toLower(coalesce(item()?['Status'],'')), 'open'))"
+              },
+              "metadata": {
+                "operationMetadataId": "d44b5520-40e9-51cd-91ef-cefbe8c263af"
+              },
+              "runAfter": {
+                "Filter_no_owner": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Filter_overdue": {
+              "type": "Query",
+              "inputs": {
+                "from": "@body('List_workplan')?['value']",
+                "where": "@and(not(empty(trim(coalesce(item()?['Due'], '')))), less(item()?['Due'], outputs('Today')), equals(toLower(coalesce(item()?['Status'],'')), 'open'))"
+              },
+              "metadata": {
+                "operationMetadataId": "e28967fb-1f0e-5428-9dcb-dbf179d13626"
+              },
+              "runAfter": {
+                "Filter_no_due": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Filter_stale_touch": {
+              "type": "Query",
+              "inputs": {
+                "from": "@body('List_crm')?['value']",
+                "where": "@and(not(empty(trim(coalesce(item()?['NextTouch'], '')))), less(item()?['NextTouch'], outputs('Today')), not(contains(createArray('closed','lost'), toLower(coalesce(item()?['Stage'],'')))))"
+              },
+              "metadata": {
+                "operationMetadataId": "6e4a8d52-3152-5615-9b70-f51131ea1cce"
+              },
+              "runAfter": {
+                "Filter_overdue": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Count_john": {
+              "type": "Query",
+              "inputs": {
+                "from": "@body('List_workplan')?['value']",
+                "where": "@equals(toLower(coalesce(item()?['Owner'],'')), 'john')"
+              },
+              "metadata": {
+                "operationMetadataId": "4dda65d2-e49b-5c6c-9d88-4aa0a95de13d"
+              },
+              "runAfter": {
+                "Filter_stale_touch": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Count_fabiana": {
+              "type": "Query",
+              "inputs": {
+                "from": "@body('List_workplan')?['value']",
+                "where": "@equals(toLower(coalesce(item()?['Owner'],'')), 'fabiana')"
+              },
+              "metadata": {
+                "operationMetadataId": "9b8589ac-25bb-5d6d-8531-e0b7109f3135"
+              },
+              "runAfter": {
+                "Count_john": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Count_kaio": {
+              "type": "Query",
+              "inputs": {
+                "from": "@body('List_workplan')?['value']",
+                "where": "@equals(toLower(coalesce(item()?['Owner'],'')), 'kaio')"
+              },
+              "metadata": {
+                "operationMetadataId": "fb67f770-c91d-55de-ba0e-257c0de711a8"
+              },
+              "runAfter": {
+                "Count_fabiana": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "If_anything_flagged": {
+              "type": "If",
+              "expression": {
+                "greater": [
+                  "@add(add(length(body('Filter_no_owner')), length(body('Filter_no_due'))), add(length(body('Filter_overdue')), length(body('Filter_stale_touch'))))",
+                  0
+                ]
+              },
+              "actions": {
+                "Get_rubric": {
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_sharepointonline",
+                      "operationId": "GetFileContentByPath",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                    },
+                    "parameters": {
+                      "dataset": "@parameters('taas_SiteUrl')",
+                      "path": "/Shared Documents/TaaSFlow-Agents/Rubrics/raid-review.txt",
+                      "inferContentType": true
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  },
+                  "metadata": {
+                    "operationMetadataId": "65b3a7eb-6170-5bf3-b3f6-800e115cd87f"
+                  }
+                },
+                "Init_InputBundle": {
+                  "type": "InitializeVariable",
+                  "inputs": {
+                    "variables": [
+                      {
+                        "name": "InputBundle",
+                        "type": "object",
+                        "value": {
+                          "today": "@{outputs('Today')}",
+                          "flagged": {
+                            "no_owner": "@body('Filter_no_owner')",
+                            "no_due": "@body('Filter_no_due')",
+                            "overdue": "@body('Filter_overdue')",
+                            "stale_touch": "@body('Filter_stale_touch')"
+                          },
+                          "counts_by_owner": {
+                            "John": "@length(body('Count_john'))",
+                            "Fabiana": "@length(body('Count_fabiana'))",
+                            "Kaio": "@length(body('Count_kaio'))",
+                            "unowned": "@length(body('Filter_no_owner'))"
+                          },
+                          "all_rows": {
+                            "tblWorkplan": "@body('List_workplan')?['value']",
+                            "tblWeeklyRAID": "@body('List_weekly')?['value']",
+                            "tblCRM": "@body('List_crm')?['value']"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "metadata": {
+                    "operationMetadataId": "1507343b-55c1-54aa-9494-c300f51dcd2d"
+                  },
+                  "runAfter": {
+                    "Get_rubric": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Claude": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "POST",
+                    "uri": "https://api.anthropic.com/v1/messages",
+                    "headers": {
+                      "x-api-key": "@parameters('taas_AnthropicKey')",
+                      "anthropic-version": "2023-06-01",
+                      "content-type": "application/json"
+                    },
+                    "body": {
+                      "model": "claude-sonnet-5",
+                      "max_tokens": 3000,
+                      "system": "@{body('Get_rubric')}",
+                      "messages": [
+                        {
+                          "role": "user",
+                          "content": "@{string(variables('InputBundle'))}"
+                        }
+                      ]
+                    },
+                    "retryPolicy": {
+                      "type": "exponential",
+                      "count": 3,
+                      "interval": "PT10S"
+                    }
+                  },
+                  "metadata": {
+                    "operationMetadataId": "56b63af7-6f10-5c12-8f95-f4234271f189"
+                  },
+                  "limit": {
+                    "timeout": "PT5M"
+                  },
+                  "runtimeConfiguration": {
+                    "staticResult": {
+                      "staticResultOptions": "Disabled"
+                    }
+                  },
+                  "operationOptions": "DisableAsyncPattern",
+                  "runAfter": {
+                    "Init_InputBundle": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Parse_response": {
+                  "type": "ParseJson",
+                  "inputs": {
+                    "content": "@body('Claude')",
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "stop_reason": {
+                          "type": "string"
+                        },
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "usage": {
+                          "type": "object",
+                          "properties": {
+                            "input_tokens": {
+                              "type": "integer"
+                            },
+                            "output_tokens": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "metadata": {
+                    "operationMetadataId": "a63587cc-4c5d-5339-b382-e3fefa16122a"
+                  },
+                  "runAfter": {
+                    "Claude": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Check_complete": {
+                  "type": "If",
+                  "expression": {
+                    "equals": [
+                      "@body('Parse_response')?['stop_reason']",
+                      "end_turn"
+                    ]
+                  },
+                  "actions": {},
+                  "metadata": {
+                    "operationMetadataId": "9dd5335b-a4a9-5b14-b141-f152e48519a1"
+                  },
+                  "else": {
+                    "actions": {
+                      "Log_truncated": {
+                        "type": "OpenApiConnection",
+                        "inputs": {
+                          "host": {
+                            "connectionName": "shared_sharepointonline",
+                            "operationId": "PostItem",
+                            "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                          },
+                          "parameters": {
+                            "dataset": "@parameters('taas_SiteUrl')",
+                            "table": "AgentLog",
+                            "item": {
+                              "Title": "BOT-03",
+                              "RunAt": "@{utcNow()}",
+                              "Status": "failed",
+                              "Summary": "@{concat('truncated response: ', coalesce(body('Parse_response')?['stop_reason'], 'unknown'))}"
+                            }
+                          },
+                          "authentication": "@parameters('$authentication')"
+                        },
+                        "metadata": {
+                          "operationMetadataId": "d893e294-9a14-51ec-8bb9-0b4adc6af480"
+                        }
+                      },
+                      "Terminate_truncated": {
+                        "type": "Terminate",
+                        "inputs": {
+                          "runStatus": "Failed"
+                        },
+                        "metadata": {
+                          "operationMetadataId": "b44fcb1e-ce7a-5b9f-96b5-b4fdf01f1cc2"
+                        },
+                        "runAfter": {
+                          "Log_truncated": [
+                            "Succeeded"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Parse_response": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Parse_review": {
+                  "type": "ParseJson",
+                  "inputs": {
+                    "content": "@body('Parse_response')?['content'][0]['text']",
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "report": {
+                          "type": "string"
+                        },
+                        "dms": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "owner": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "health": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "table": {
+                                "type": "string"
+                              },
+                              "rowId": {
+                                "type": "string"
+                              },
+                              "health": {
+                                "type": "string"
+                              },
+                              "why": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "metadata": {
+                    "operationMetadataId": "d709b1da-fc51-599a-8385-563504e7e329"
+                  },
+                  "runAfter": {
+                    "Check_complete": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Post_report": {
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_teams",
+                      "operationId": "PostMessageToConversation",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                    },
+                    "parameters": {
+                      "poster": "Flow bot",
+                      "location": "Channel",
+                      "body/recipient/groupId": "REPLACE_TEAM_ID",
+                      "body/recipient/channelId": "REPLACE_CHANNEL_ID",
+                      "body/messageBody": "@{body('Parse_review')?['report']}"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  },
+                  "metadata": {
+                    "operationMetadataId": "4dfc46df-328a-52b2-8c74-7067448dc6d4"
+                  },
+                  "runAfter": {
+                    "Parse_review": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "OwnerMap": {
+                  "type": "Compose",
+                  "inputs": {
+                    "John": "@{parameters('taas_JohnUpn')}",
+                    "Fabiana": "REPLACE_fabiana@taasflow.com",
+                    "Kaio": "REPLACE_kaio@taasflow.com"
+                  },
+                  "metadata": {
+                    "operationMetadataId": "9eadfa1d-6dcc-5082-b6ca-ee46eae7f9ae"
+                  },
+                  "runAfter": {
+                    "Post_report": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "For_each_dm": {
+                  "type": "Foreach",
+                  "foreach": "@body('Parse_review')?['dms']",
+                  "actions": {
+                    "If_owner_known": {
+                      "type": "If",
+                      "expression": {
+                        "not": {
+                          "equals": [
+                            "@coalesce(outputs('OwnerMap')?[items('For_each_dm')?['owner']], '')",
+                            ""
+                          ]
+                        }
+                      },
+                      "actions": {
+                        "Post_dm": {
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "host": {
+                              "connectionName": "shared_teams",
+                              "operationId": "PostMessageToConversation",
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                            },
+                            "parameters": {
+                              "poster": "Flow bot",
+                              "location": "Chat with Flow bot",
+                              "body/recipient": "@{outputs('OwnerMap')[items('For_each_dm')?['owner']]}",
+                              "body/messageBody": "@{items('For_each_dm')?['text']}"
+                            },
+                            "authentication": "@parameters('$authentication')"
+                          },
+                          "metadata": {
+                            "operationMetadataId": "05dd142a-bb9c-56a6-b4aa-faf55d5e0819"
+                          }
+                        }
+                      },
+                      "metadata": {
+                        "operationMetadataId": "f169fb34-2468-5a90-9015-614d7cd3bfbf"
+                      }
+                    }
+                  },
+                  "metadata": {
+                    "operationMetadataId": "fe2c75a8-7fbd-5d67-ae9b-ab442dc91a5f"
+                  },
+                  "runtimeConfiguration": {
+                    "concurrency": {
+                      "repetitions": 1
+                    }
+                  },
+                  "runAfter": {
+                    "OwnerMap": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Try_health": {
+                  "type": "Scope",
+                  "actions": {
+                    "For_each_health": {
+                      "type": "Foreach",
+                      "foreach": "@body('Parse_review')?['health']",
+                      "actions": {
+                        "Update_health": {
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "host": {
+                              "connectionName": "shared_excelonlinebusiness",
+                              "operationId": "PatchItem",
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness"
+                            },
+                            "parameters": {
+                              "source": "me",
+                              "drive": "REPLACE_DRIVE_ID",
+                              "file": "@parameters('taas_WorkbookPath')",
+                              "table": "tblWorkplan",
+                              "idColumn": "RowID",
+                              "id": "@{items('For_each_health')?['rowId']}",
+                              "item": {
+                                "Health": "@{items('For_each_health')?['health']}"
+                              }
+                            },
+                            "authentication": "@parameters('$authentication')"
+                          },
+                          "metadata": {
+                            "operationMetadataId": "51d2034a-7098-5b22-b836-2b30957bea6c"
+                          }
+                        }
+                      },
+                      "metadata": {
+                        "operationMetadataId": "4054e5d7-7623-5723-b306-b76b218f9812"
+                      },
+                      "runtimeConfiguration": {
+                        "concurrency": {
+                          "repetitions": 1
+                        }
+                      }
+                    }
+                  },
+                  "metadata": {
+                    "operationMetadataId": "b210fdd5-5a1a-5819-8547-3c3ab419a68c"
+                  },
+                  "runAfter": {
+                    "For_each_dm": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Log_ok": {
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_sharepointonline",
+                      "operationId": "PostItem",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                    },
+                    "parameters": {
+                      "dataset": "@parameters('taas_SiteUrl')",
+                      "table": "AgentLog",
+                      "item": {
+                        "Title": "BOT-03",
+                        "RunAt": "@{utcNow()}",
+                        "Status": "ok",
+                        "Summary": "@{concat('overdue ', string(length(body('Filter_overdue'))), ' \u00b7 unowned ', string(length(body('Filter_no_owner'))), ' \u00b7 undated ', string(length(body('Filter_no_due'))), ' \u00b7 stale ', string(length(body('Filter_stale_touch'))), ' \u00b7 DMs ', string(length(body('Parse_review')?['dms'])))}"
+                      }
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  },
+                  "metadata": {
+                    "operationMetadataId": "9ddad1c2-5acd-5fe7-8dd1-07454c6627de"
+                  },
+                  "runAfter": {
+                    "Try_health": [
+                      "Succeeded",
+                      "Failed"
+                    ]
+                  }
+                }
+              },
+              "metadata": {
+                "operationMetadataId": "81821f06-7777-5573-ac09-75177e526aad"
+              },
+              "else": {
+                "actions": {
+                  "Post_clean": {
+                    "type": "OpenApiConnection",
+                    "inputs": {
+                      "host": {
+                        "connectionName": "shared_teams",
+                        "operationId": "PostMessageToConversation",
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                      },
+                      "parameters": {
+                        "poster": "Flow bot",
+                        "location": "Channel",
+                        "body/recipient/groupId": "REPLACE_TEAM_ID",
+                        "body/recipient/channelId": "REPLACE_CHANNEL_ID",
+                        "body/messageBody": "RAID clean \u2014 nothing flagged this week."
+                      },
+                      "authentication": "@parameters('$authentication')"
+                    },
+                    "metadata": {
+                      "operationMetadataId": "c279bd1c-9016-514b-bf23-e9f8da56ff65"
+                    }
+                  },
+                  "Log_clean": {
+                    "type": "OpenApiConnection",
+                    "inputs": {
+                      "host": {
+                        "connectionName": "shared_sharepointonline",
+                        "operationId": "PostItem",
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                      },
+                      "parameters": {
+                        "dataset": "@parameters('taas_SiteUrl')",
+                        "table": "AgentLog",
+                        "item": {
+                          "Title": "BOT-03",
+                          "RunAt": "@{utcNow()}",
+                          "Status": "ok",
+                          "Summary": "clean \u2014 nothing flagged"
+                        }
+                      },
+                      "authentication": "@parameters('$authentication')"
+                    },
+                    "metadata": {
+                      "operationMetadataId": "6d6082b6-d3e8-570e-82cb-0180d4165f93"
+                    },
+                    "runAfter": {
+                      "Post_clean": [
+                        "Succeeded"
+                      ]
+                    }
+                  }
+                }
+              },
+              "runAfter": {
+                "Count_kaio": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "21cf1aee-d20c-56c5-8a88-3762d62fd7ad"
+          }
+        },
+        "Catch": {
+          "type": "Scope",
+          "actions": {
+            "Notify_failure": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Chat with Flow bot",
+                  "body/recipient": "@parameters('taas_JohnUpn')",
+                  "body/messageBody": "@{concat('\u26a0\ufe0f ', 'BOT-03 Weekly RAID Review', ' failed\n', string(result('Try')[0]?['error']?['message']))}"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "bc5f8720-1fe1-5b05-aa54-67e6b0d3a61e"
+              }
+            },
+            "Log_failure": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PostItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "@parameters('taas_SiteUrl')",
+                  "table": "AgentLog",
+                  "item": {
+                    "Title": "BOT-03",
+                    "RunAt": "@{utcNow()}",
+                    "Status": "failed",
+                    "Summary": "@{substring(string(result('Try')), 0, min(3000, length(string(result('Try')))))}"
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "metadata": {
+                "operationMetadataId": "d2cbfc55-55a1-5732-8039-f70362fa8b32"
+              },
+              "runAfter": {
+                "Notify_failure": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "f7dff711-3f0e-535e-9d70-d7649d736a63"
+          },
+          "runAfter": {
+            "Try": [
+              "Failed",
+              "TimedOut"
+            ]
+          }
+        },
+        "Terminate_failed": {
+          "type": "Terminate",
+          "inputs": {
+            "runStatus": "Failed"
+          },
+          "metadata": {
+            "operationMetadataId": "162b440a-396f-57e6-b8c8-3c67d7932ec5"
+          },
+          "runAfter": {
+            "Catch": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}
